@@ -1,0 +1,14 @@
+{
+  "nyc_qid": "Q60",
+  "borough_qids": {
+    "manhattan": "Q11299",
+    "brooklyn": "Q18419",
+    "queens": "Q18424",
+    "bronx": "Q18426",
+    "staten_island": "Q18432"
+  },
+  "min_year": 2000,
+  "max_year": 2025,
+  "output_dir": "data/raw",
+  "user_agent": "NYCFilmNetworkPrototype/0.1 (https://github.com/nahara-m)"
+}

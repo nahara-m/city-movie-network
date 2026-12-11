@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New York Movie Map — Editor</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root { --bg:#111317; --panel:#1a1d23; --line:#2a2e36; --text:#e9ecf1; --muted:#9097a3; --accent:#ff5a4e; --gold:#ffd36a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 Inter, system-ui, sans-serif; }
+  body { display:flex; }
+  #panel { width:390px; flex:none; height:100%; overflow:auto; background:var(--panel); border-right:1px solid var(--line); padding:18px 16px 60px; }
+  h1 { font:800 20px Fraunces, Georgia, serif; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12.5px; margin-bottom:14px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:22px 0 8px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  input[type=text], input[type=number], select, textarea { width:100%; background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:7px 9px; font:inherit; }
+  textarea { resize:vertical; min-height:62px; }
+  input[type=color] { width:100%; height:34px; border:1px solid var(--line); border-radius:7px; background:#0f1115; padding:2px; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; min-width:0; }
+  button { font:inherit; font-weight:600; border:1px solid var(--line); background:#242832; color:var(--text); border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button:hover { background:#2d323d; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.sm, a.sm { padding:4px 8px; font-size:12px; font-weight:500; }
+  a.sm { display:inline-block; border:1px solid var(--line); background:#242832; color:var(--text); border-radius:8px; text-decoration:none; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; align-items:center; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  .tabs { display:flex; gap:6px; margin:16px 0 10px; }
+  .tabs button { flex:1; background:#15181d; }
+  .tabs button.on { background:#2d323d; border-color:#4a505c; }
+  .item { border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:#15181d; overflow:hidden; }
+  .item.sel { border-color:#4a505c; }
+  .item.picking { border-color:var(--accent); box-shadow:0 0 0 2px #ff5a4e44; }
+  .ihead { display:flex; align-items:center; gap:10px; padding:9px 10px; cursor:pointer; }
+  .ihead .em { min-width:34px; height:34px; border-radius:17px; display:flex; align-items:center; justify-content:center; font-size:17px; flex:none; padding:0 6px; background:#232730; }
+  .ihead .t { flex:1; min-width:0; } .ihead .t b { display:block; line-height:1.3; }
+  .ihead .t span { color:var(--muted); font-size:12px; }
+  .ibody { padding:0 10px 10px; display:none; } .item.sel .ibody { display:block; }
+  .btns { display:flex; gap:5px; margin-top:6px; flex-wrap:wrap; } .btns .x { margin-left:auto; }
+  .co { font-variant-numeric:tabular-nums; }
+  .usedby { margin-top:8px; font-size:12px; color:var(--muted); }
+  .usedby a { color:var(--gold); cursor:pointer; text-decoration:none; }
+  .scene { border:1px solid var(--line); border-radius:8px; padding:7px; margin-top:6px; background:#121418; }
+  .scene .row + .row { margin-top:5px; }
+  details { margin-top:10px; } summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
+  #bulk { min-height:140px; font:12px/1.4 ui-monospace, Menlo, monospace; margin-top:6px; }
+  #main { flex:1; position:relative; display:flex; align-items:center; justify-content:center; padding:20px; min-width:0; }
+  #stage { position:relative; background:#000; box-shadow:0 10px 40px #0008; overflow:hidden; }
+  #map, #overlay { position:absolute; inset:0; width:100%; height:100%; }
+  #overlay { pointer-events:none; }
+  #status { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:#000c; padding:6px 12px; border-radius:20px; font-size:12.5px; display:none; z-index:8; white-space:nowrap; }
+  #status.rec::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent); margin-right:7px; animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  #picking-banner { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; padding:7px 14px; border-radius:20px; font-weight:600; display:none; z-index:8; }
+  #blocker { position:absolute; inset:0; z-index:7; display:none; }
+
+  /* ---------- explore panel (places → place → movie) ---------- */
+  #explore { position:absolute; z-index:6; display:none; flex-direction:column; background:#fff; color:#15171c; border-radius:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,.28); overflow:hidden; font:14px/1.4 Inter, system-ui, sans-serif;
+    left:14px; top:14px; bottom:14px; width:min(370px, 42%); }
+  #stage.portrait #explore { left:10px; right:10px; top:auto; bottom:10px; width:auto; max-height:46%; }
+  .ex-head { display:flex; align-items:center; gap:8px; padding:12px 14px 10px; border-bottom:1px solid #eceef1; flex:none; }
+  .crumbs { flex:1; min-width:0; font-size:13px; line-height:1.35; color:#6a717d; }
+  .crumbs a { color:#15171c; font-weight:700; cursor:pointer; text-decoration:none; }
+  .crumbs a.link { color:#c0392b; font-weight:600; }
+  .crumbs a.link:hover { text-decoration:underline; }
+  .crumbs .sep { margin:0 5px; color:#b3b8c0; }
+  .ex-tour { background:#ff5a4e; border:0; color:#fff; border-radius:20px; padding:6px 12px; font:700 12.5px Inter, sans-serif; flex:none; }
+  .ex-tour:hover { background:#ff4436; }
+  .ex-body { overflow:auto; padding:12px 14px 16px; flex:1; min-height:0; }
+  .ex-tabs { display:flex; gap:6px; margin-bottom:10px; }
+  .ex-tabs button { flex:1; background:#f2f3f5; color:#3b4049; border:0; border-radius:20px; padding:7px; font:600 13px Inter, sans-serif; }
+  .ex-tabs button.on { background:#15171c; color:#fff; }
+  .ex-row { display:flex; align-items:center; gap:10px; padding:9px 8px; border-radius:12px; cursor:pointer; }
+  .ex-row:hover { background:#f4f5f7; }
+  .ex-em { min-width:38px; height:38px; border-radius:19px; display:flex; align-items:center; justify-content:center; font-size:18px; padding:0 6px; flex:none; background:#f2f3f5; }
+  .ex-row .t { flex:1; min-width:0; } .ex-row b { display:block; font-weight:700; line-height:1.3; }
+  .ex-row span { font-size:12.5px; color:#6a717d; }
+  .ex-row .chev { color:#b3b8c0; font-size:18px; flex:none; }
+  .ex-count { font-size:12px; color:#6a717d; margin:2px 4px 6px; }
+  .ex-kicker { font:800 11.5px Inter, sans-serif; letter-spacing:.08em; color:#c28a00; margin-bottom:4px; }
+  .ex-title { font:800 26px/1.15 Fraunces, Georgia, serif; margin:0 0 4px; }
+  .ex-meta { color:#6a717d; font-weight:600; font-size:13.5px; margin-bottom:12px; }
+  .ex-fact { background:#fbf6e8; border-radius:14px; padding:11px 13px; margin:6px 0 14px; font-size:14px; color:#2b2f36; }
+  .ex-fact b { display:block; font:800 11px Inter, sans-serif; letter-spacing:.06em; color:#c28a00; margin-bottom:3px; }
+  .ex-sec { font:800 11.5px Inter, sans-serif; letter-spacing:.08em; color:#8a9099; margin:4px 4px 4px; }
+  .ex-num { width:24px; height:24px; border-radius:12px; color:#fff; font:800 12px Inter, sans-serif; display:flex; align-items:center; justify-content:center; flex:none; }
+  .chip { display:inline-block; font:700 10.5px Inter, sans-serif; letter-spacing:.02em; padding:1px 7px; border-radius:9px; background:#eef0f3; color:#6a717d; margin-left:4px; vertical-align:1px; }
+  .chip.ok { background:#e3f4ea; color:#1f7a45; }
+  .chip.hood { background:#f3ecff; color:#6a45b8; }
+  .ex-ctrl { display:flex; gap:6px; margin:0 0 8px; flex-wrap:wrap; }
+  .ex-ctrl input, .ex-ctrl select { flex:1; min-width:0; border:1px solid #dfe2e7; border-radius:10px; padding:7px 9px; font:13px Inter, sans-serif; background:#fff; color:#15171c; }
+  .ex-ctrl input { flex-basis:100%; }
+  .ex-warn { background:#fff4e5; color:#8a4b00; border-radius:12px; padding:9px 12px; font-size:13px; margin:0 0 12px; }
+  .ex-money { font-size:13px; color:#3b4049; margin:-6px 0 10px; }
+  .ex-cnt { min-width:38px; height:38px; border-radius:19px; display:flex; align-items:center; justify-content:center; font:800 14px Inter, sans-serif; color:#fff; background:#c28a00; flex:none; padding:0 6px; }
+  .ex-cnt.hood { background:#fff; color:#6a45b8; border:2px dashed #8e6bd6; }
+  .ex-dir { display:inline-block; margin-top:4px; font-size:12.5px; color:#3a6fd6; text-decoration:none; }
+  .ex-dir:hover { text-decoration:underline; }
+
+  /* ---------- share page ---------- */
+  body.view #panel { display:none; } body.view #main { padding:0; } body.view #stage { box-shadow:none; }
+  #cover { position:absolute; inset:0; z-index:9; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;
+    background:radial-gradient(ellipse at center, rgba(10,12,16,.55), rgba(10,12,16,.85)); color:#fff; }
+  #cover h2 { font:800 clamp(30px,6vw,64px)/1.05 Fraunces, Georgia, serif; margin:0 0 10px; text-transform:none; letter-spacing:0; color:#fff; }
+  #cover p { font:500 clamp(14px,2.2vw,20px) Inter, sans-serif; margin:0 0 26px; opacity:.85; }
+  #cover .cbtns { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  #cover button { border:0; font:700 17px Inter, sans-serif; padding:14px 26px; border-radius:40px; box-shadow:0 8px 30px #0006; }
+  #btnViewPlay { background:#ff5a4e; color:#fff; } #btnViewExplore { background:#fff; color:#15171c; }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h1>New York Movie Map</h1>
+  <div class="sub">Movie and places across the five boroughs from Wikidata/Wikipedia data.</div>
+
+  <div class="actions">
+    <button id="btnPlay" class="primary">▶ Preview tour</button>
+    <button id="btnRec">⏺ Record video</button>
+    <button id="btnStop" disabled>■ Stop</button>
+  </div>
+  <div class="hint">Preview once before recording so the map tiles are cached. <span id="dur"></span></div>
+
+  <h2>Tour &amp; video</h2>
+  <div class="row">
+    <div><label>Tour by</label>
+      <select id="tourBy"><option value="places">Places</option><option value="movies">Films</option></select></div>
+    <div><label>In the tour</label>
+      <select id="tourFilter"><option value="top10">Top 10</option><option value="top20">Top 20</option><option value="shared">Shared only (2+ films)</option><option value="all">All</option></select></div>
+  </div>
+  <div class="row">
+    <div><label>Format</label>
+      <select id="aspect"><option value="16:9">16:9 · YouTube</option><option value="9:16">9:16 · Reels / TikTok</option><option value="1:1">1:1 · Square</option></select></div>
+    <div><label>Map style</label>
+      <select id="style">
+        <option value="https://tiles.openfreemap.org/styles/positron">Light</option>
+        <option value="https://tiles.openfreemap.org/styles/liberty">Liberty (3D)</option>
+        <option value="https://tiles.openfreemap.org/styles/bright">Bright</option>
+        <option value="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json">Dark</option>
+      </select></div>
+  </div>
+  <div class="row">
+    <div><label>Reading time per card (s)</label><input type="number" id="read" value="3.5" min="1" max="15" step="0.5"></div>
+    <div><label>Map rotation (°)</label><input type="number" id="bearing" value="0" min="-180" max="180" step="1"></div>
+  </div>
+  <label>Opening title</label><input type="text" id="title" value="New York at the Movies🗽🎬">
+  <label>Opening subtitle</label><input type="text" id="subtitle" value="The movie locations of 290 films across the five boroughs from Wikidata/Wikipedia data.">
+  <label>Ending text</label><input type="text" id="ending" value=" 🎬">
+
+  <div class="tabs"><button id="tabPlaces">Places</button><button id="tabMovies">Movies</button></div>
+  <input type="text" id="panelSearch" placeholder="Search by name…" style="margin-bottom:8px">
+  <div id="list"></div>
+  <div class="actions"><button id="btnAdd">+ Add place</button></div>
+
+  <details>
+    <summary>Add from a pasted list (CSV or JSON)</summary>
+    <div class="hint">CSV: one row per movie scene. Rows with the same title become one movie, and rows at the same place (same name, or within about 60 m) share one place. Columns: title, year, genre, emoji, color, fact, location, neighborhood, lat, lng, place_fact, scene. Only location, lat and lng are required; rows without a title add a place on its own. Wikidata columns (filmLabel, placeLabel, coord) also work.</div>
+    <textarea id="bulk" placeholder="title,year,genre,location,neighborhood,lat,lng,scene,fact
+Big,1988,Comedy,FAO Schwarz (old store),Midtown,40.7637,-73.9727,Floor piano dance,Test fact"></textarea>
+    <div class="actions"><button class="sm" id="btnBulk">Add these</button><span class="hint" id="bulkMsg"></span></div>
+  </details>
+
+  <h2>Save your work</h2>
+  <div class="hint" style="margin-top:0">Changes save automatically in this browser. Loading a <b>JSON</b> file replaces everything; loading a <b>CSV</b> adds to it. Lists saved by the earlier movie-by-movie version load fine and are converted to places.</div>
+  <div class="actions" style="margin-top:8px">
+    <button class="sm" id="btnExport">⬇ Save (JSON)</button>
+    <button class="sm" id="btnExportCSV">⬇ Save as CSV</button>
+    <button class="sm" id="btnImport">⬆ Load file</button>
+    <button class="sm" id="btnReset">Reset to starter list</button>
+  </div>
+  <h2>Share online</h2>
+  <div class="hint" style="margin-top:0">Downloads a view-only <b>index.html</b> with your current data built in: explore places and movies, or play the tour. No editing, no recording. Upload it to GitHub Pages.</div>
+  <div class="actions" style="margin-top:8px"><button class="sm" id="btnShare">🌐 Download share page</button></div>
+  <input type="file" id="fileIn" accept=".json,.csv,.tsv,.txt,application/json,text/csv" hidden>
+</aside>
+
+<main id="main">
+  <div id="stage">
+    <div id="map"></div>
+    <canvas id="overlay"></canvas>
+    <div id="explore"><div class="ex-head"><div class="crumbs" id="crumbs"></div><button class="ex-tour" id="btnExTour">▶ Tour</button></div><div class="ex-body" id="exBody"></div></div>
+    <div id="status"></div>
+    <div id="picking-banner">Click the map to place this location</div>
+    <div id="blocker"></div>
+    <div id="cover"><h2 id="coverTitle"></h2><p id="coverSub"></p>
+      <div class="cbtns"><button id="btnViewPlay">▶ Play the tour</button><button id="btnViewExplore">Explore the map</button></div></div>
+  </div>
+</main>
+
+<!-- Source CSVs, word for word: films, places and links from data/preprocessed, coordinates from place_coords.csv.
+     Filled in by map/01_place_coords.ipynb (last cell); re-run it after the CSVs change. -->
+<script type="text/csv" id="csv-films">
+film_qid,title_clean,year,wiki_title,budget_usd,box_office_usd,genres
+Q1027387,Fighting,2009,Fighting (2009 film),,,"[""action"", ""adventure"", ""drama"", ""kung fu"", ""martial arts"", ""sport"", ""teen""]"
+Q1048360,The Visitor,2007,The Visitor (2007 feature film),,,"[""crime"", ""drama"", ""romance""]"
+Q1062846,Chapter 27,2007,Chapter 27,,,"[""biographical"", ""docudrama"", ""drama""]"
+Q1052260,New Year's Eve,2011,New Year's Eve (2011 film),,,"[""Christmas"", ""romantic comedy""]"
+Q1072224,Chico and Rita,2010,Chico and Rita,,,"[""drama""]"
+Q108422754,"Barbie: Big City, Big Dreams",2021,"Barbie: Big City, Big Dreams",,,"[""children's""]"
+Q101112656,The Brutalist,2024,The Brutalist,9600000.0,,"[""drama"", ""historical""]"
+Q104849295,Abigail,2019,,,,"[""drama"", ""student""]"
+Q107389143,Nanny,2022,Nanny (film),,,"[""horror""]"
+Q102036260,Please Baby Please,2022,Please Baby Please,,,"[""drama""]"
+Q110271518,Teenage Mutant Ninja Turtles: Mutant Mayhem,2023,Teenage Mutant Ninja Turtles: Mutant Mayhem,70000000.0,111327215.0,"[""action"", ""adventure"", ""animated"", ""comedy"", ""ninja"", ""superhero""]"
+Q1143310,Uptown Girls,2003,Uptown Girls,30000000.0,37182494.0,"[""comedy"", ""drama"", ""female buddy""]"
+Q11060926,A Walk Among the Tombstones,2014,A Walk Among the Tombstones (film),28000000.0,26307600.0,"[""crime"", ""crime thriller"", ""drama"", ""mystery""]"
+Q112183404,A Quiet Place: Day One,2024,A Quiet Place: Day One,,,"[""horror""]"
+Q1123917,Prime,2005,Prime (film),,,"[""comedy drama"", ""comedy of manners"", ""romantic comedy""]"
+Q1125349,Autumn in New York,2000,Autumn in New York (film),,,"[""drama"", ""romance""]"
+Q1140439,Finding Forrester,2000,Finding Forrester,43000000.0,,"[""basketball"", ""coming-of-age"", ""drama"", ""white savior""]"
+Q1116772,Down to Earth,2001,Down to Earth (2001 film),,,"[""comedy"", ""romantic comedy""]"
+Q1139801,Date Night,2010,Date Night,,,"[""action"", ""buddy"", ""comedy"", ""crime"", ""romantic comedy""]"
+Q1122149,Soul Men,2008,Soul Men,,,"[""comedy"", ""musical""]"
+Q113549,Nuovomondo,2006,Golden Door (film),,,"[""drama"", ""historical""]"
+Q1148704,The Naked Brothers Band: The Movie,2005,The Naked Brothers Band: The Movie,,,"[""comedy"", ""musical"", ""teen""]"
+Q1139016,When in Rome,2010,When in Rome (2010 film),,,"[""romantic comedy""]"
+Q1190492,P2,2007,P2 (film),,,"[""Christmas"", ""horror"", ""thriller""]"
+Q118175825,A Complete Unknown,2024,A Complete Unknown,65000000.0,,"[""biographical"", ""drama"", ""musical""]"
+Q1166244,Dark Water,2005,Dark Water (2005 film),,,"[""drama"", ""ghost"", ""horror"", ""psychological horror fiction""]"
+Q1197427,The Squid and the Whale,2005,The Squid and the Whale,,,"[""comedy"", ""coming-of-age"", ""drama""]"
+Q12125310,Just Like the Son,2006,Just Like the Son,,,"[""drama""]"
+Q119786383,Robot Dreams,2023,Robot Dreams (film),,,"[""animated"", ""comedy"", ""drama"", ""musical""]"
+Q1208409,Changing Lanes,2002,Changing Lanes,,,"[""drama""]"
+Q12125875,Love Eterne,2011,Love Eterne (2011 film),,,"[""romantic comedy""]"
+Q12101199,That Awkward Moment,2014,That Awkward Moment,8000000.0,40468955.0,"[""comedy"", ""romance""]"
+Q125843,Prince Charming,2001,Prince Charming (2001 film),,,"[""adventure"", ""fantasy""]"
+Q123690368,A Real Pain,2024,A Real Pain,,,"[""comedy drama""]"
+Q123742,Cloverfield,2008,Cloverfield,25000000.0,172394180.0,"[""action-adventure"", ""disaster"", ""fantasy"", ""found footage"", ""kaiju"", ""pseudo-documentary"", ""science fantasy"", ""science fiction action"", ""thriller""]"
+Q13255497,Birdman,2014,Birdman (film),18000000.0,42340598.0,"[""black comedy"", ""comedy"", ""drama"", ""tragicomedy""]"
+Q1334550,Kate & Leopold,2001,Kate & Leopold,,76019048.0,"[""comedy"", ""fantasy"", ""melodrama"", ""romantic comedy"", ""science fiction"", ""time-travel""]"
+Q1305784,New York Minute,2004,New York Minute (film),30000000.0,21289826.0,"[""comedy"", ""teen""]"
+Q1324641,Maria Full of Grace,2004,Maria Full of Grace,,,"[""coming-of-age"", ""crime"", ""drama"", ""thriller""]"
+Q1321370,The Words,2012,The Words (film),,,"[""drama"", ""romance""]"
+Q1320875,Premium Rush,2012,Premium Rush,,,"[""action"", ""thriller""]"
+Q1346729,The Nanny Diaries,2007,The Nanny Diaries (film),,,"[""comedy drama"", ""drama"", ""romance"", ""romantic comedy""]"
+Q131428368,Peter Hujar’s Day,2025,Peter Hujar's Day,,,"[""biographical"", ""drama"", ""historical"", ""independent""]"
+Q130248726,Caught Stealing,2025,Caught Stealing,40000000.0,,"[""crime"", ""crime thriller""]"
+Q137584,Pitch Perfect,2012,Pitch Perfect,17000000.0,65298093.0,"[""LGBTQ-related"", ""female buddy"", ""musical"", ""romantic comedy"", ""teen""]"
+Q1354121,Melinda and Melinda,2004,Melinda and Melinda,,20100000.0,"[""comedy"", ""drama""]"
+Q14320,The Day After Tomorrow,2004,The Day After Tomorrow,,542771772.0,"[""action"", ""apocalyptic"", ""disaster""]"
+Q137800,The Yards,2000,The Yards,,,"[""crime"", ""drama"", ""thriller""]"
+Q1385260,Suburban Girl,2007,Suburban Girl,,,"[""drama"", ""romantic comedy""]"
+Q1354617,Kangaroo Jack,2003,Kangaroo Jack,,,"[""buddy"", ""comedy"", ""screwball comedy""]"
+Q141447,Town & Country,2001,Town & Country (film),,,"[""romantic comedy""]"
+Q15039835,Annie,2014,Annie (2014 film),65000000.0,133821816.0,"[""comedy"", ""family"", ""musical""]"
+Q15039869,St. Vincent,2014,St. Vincent (film),13000000.0,,"[""comedy"", ""drama""]"
+Q15039878,Rob the Mob,2014,Rob the Mob,,,"[""action"", ""crime"", ""drama""]"
+Q15070775,The Last 5 Years,2014,The Last Five Years (film),,,"[""comedy drama"", ""musical""]"
+Q1462822,Nick and Norah's Infinite Playlist,2008,Nick & Norah's Infinite Playlist,,,"[""LGBTQ-related"", ""comedy drama"", ""coming-of-age"", ""romantic comedy"", ""teen""]"
+Q1474762,My Sassy Girl,2008,My Sassy Girl (2008 film),,,"[""romantic comedy""]"
+Q15039846,Five Dances,2013,Five Dances,,,"[""LGBTQ-related"", ""drama"", ""romance""]"
+Q14513277,Burton & Taylor,2013,Burton & Taylor,,,"[""biographical"", ""drama""]"
+Q15616479,Penguins of Madagascar,2014,Penguins of Madagascar,132000000.0,373015621.0,"[""action"", ""comedy""]"
+Q160215,King Kong,2005,King Kong (2005 film),207000000.0,550517357.0,"[""action"", ""adventure"", ""drama"", ""romance""]"
+Q156597,Men in Black II,2002,Men in Black II,140000000.0,193735288.0,"[""action"", ""buddy cop"", ""comedy"", ""science fiction""]"
+Q154581,Gangs of New York,2002,Gangs of New York,97000000.0,193772504.0,"[""action"", ""crime"", ""crime drama"", ""drama"", ""epic"", ""gangster"", ""historical"", ""historical drama"", ""mystery"", ""period drama""]"
+Q1540260,A Guide to Recognizing Your Saints,2006,A Guide to Recognizing Your Saints,,,"[""biographical"", ""coming-of-age"", ""crime"", ""drama""]"
+Q1576744,Twelve,2010,Twelve (2010 film),,,"[""action"", ""crime"", ""drama"", ""romance"", ""teen""]"
+Q1550266,P.S.,2004,P.S. (film),,,"[""comedy"", ""drama"", ""fantasy""]"
+Q1536722,In America,2002,In America (film),,,"[""drama""]"
+Q15270572,Gotti,2018,Gotti (2018 film),50000000.0,,"[""biographical"", ""crime"", ""drama""]"
+Q1542340,Head over Heels,2001,Head over Heels (2001 film),,,"[""mystery"", ""romantic comedy""]"
+Q15915435,A Most Violent Year,2014,A Most Violent Year,,,"[""action"", ""crime"", ""drama"", ""romance"", ""thriller""]"
+Q15715647,Survivor,2015,Survivor (film),,,"[""action"", ""spy""]"
+Q15963780,Carol,2015,Carol (film),,,"[""Christmas"", ""LGBTQ-related"", ""drama"", ""lesbian-related"", ""melodrama"", ""romance""]"
+Q17038465,Da Sweet Blood of Jesus,2014,Da Sweet Blood of Jesus,,,"[""comedy horror"", ""romantic comedy""]"
+Q16158661,5 to 7,2014,5 to 7,,,"[""melodrama"", ""romantic comedy""]"
+Q16252530,5 Flights Up,2014,5 Flights Up,,,"[""comedy"", ""drama""]"
+Q16822530,Before We Go,2014,Before We Go,,,"[""romantic comedy""]"
+Q1660156,Immortal,2004,Immortal (2004 film),,,"[""drama"", ""dystopian"", ""live-action/animated"", ""science fiction""]"
+Q16993300,Top Five,2014,Top Five,,,"[""comedy""]"
+Q174555,Madagascar,2005,Madagascar (2005 film),75000000.0,542063846.0,"[""adventure"", ""buddy"", ""children's"", ""comedy"", ""survival""]"
+Q17089779,While We're Young,2014,While We're Young (film),10000000.0,7587485.0,"[""comedy"", ""drama""]"
+Q17183895,The Walk,2015,The Walk (2015 film),35000000.0,10137502.0,"[""action"", ""biographical"", ""drama""]"
+Q1766681,The Caveman's Valentine,2001,The Caveman's Valentine,,,"[""crime"", ""drama"", ""mystery""]"
+Q1754773,A Mighty Wind,2003,A Mighty Wind,,,"[""LGBTQ-related"", ""comedy""]"
+Q178094,The Notorious Bettie Page,2005,The Notorious Bettie Page,,,"[""biographical"", ""drama""]"
+Q1752968,Joe Gould's Secret,2000,Joe Gould's Secret (film),,,"[""drama""]"
+Q17131362,Sharknado 2: The Second One,2014,Sharknado 2: The Second One,,,"[""action"", ""adventure"", ""comedy"", ""comedy horror"", ""disaster"", ""horror"", ""independent"", ""monster"", ""science fiction"", ""science fiction horror"", ""suspense"", ""television"", ""thriller""]"
+Q17113531,"Margarita, with a Straw",2014,Margarita with a Straw,,,"[""LGBTQ-related"", ""drama"", ""romance""]"
+Q17062774,Trainwreck,2015,Trainwreck (film),,,"[""comedy"", ""romantic comedy""]"
+Q17639520,Stonewall,2015,Stonewall (2015 film),13500000.0,292669.0,"[""LGBTQ-related"", ""drama"", ""historical""]"
+Q17512698,The Family Fang,2015,The Family Fang (film),,,"[""comedy drama"", ""drama""]"
+Q180214,Black Swan,2010,Black Swan (film),13000000.0,106954678.0,"[""LGBTQ-related"", ""drama"", ""horror"", ""magic realist"", ""psychological horror fiction"", ""psychological thriller"", ""thriller""]"
+Q188474,Madagascar: Escape 2 Africa,2008,Madagascar: Escape 2 Africa,,603900354.0,"[""buddy"", ""children's"", ""comedy"", ""flashback""]"
+Q182218,The Avengers,2012,The Avengers (2012 film),220000000.0,1518812988.0,"[""action"", ""adventure"", ""crossover fiction"", ""science fiction"", ""speculative fiction"", ""superhero""]"
+Q182212,Spider-Man 3,2007,Spider-Man 3,258000000.0,890871626.0,"[""action"", ""drama"", ""science fiction"", ""superhero"", ""thriller""]"
+Q18406872,Doctor Strange,2016,Doctor Strange (2016 film),165000000.0,222267273.0,"[""action"", ""adventure"", ""fantasy"", ""science fiction"", ""superhero""]"
+Q18844656,The Secret Life of Pets,2016,The Secret Life of Pets,75000000.0,875457937.0,"[""adventure"", ""comedy"", ""family""]"
+Q18786606,"Like Sunday, Like Rain",2014,"Like Sunday, Like Rain",,,"[""musical""]"
+Q1892163,Willard,2003,Willard (2003 film),20000000.0,,"[""drama"", ""horror""]"
+Q1847868,Everyone's Hero,2006,Everyone's Hero,,,"[""adventure"", ""comedy"", ""fantasy"", ""sport""]"
+Q1916959,City Island,2009,City Island (film),,,"[""comedy"", ""drama""]"
+Q18149188,Demolition,2015,Demolition (2015 film),,,"[""LGBTQ-related"", ""comedy"", ""drama""]"
+Q180403,Pieces of April,2003,Pieces of April,,,"[""comedy"", ""drama""]"
+Q203560,1408,2007,1408 (film),25000000.0,132963417.0,"[""drama"", ""ghost"", ""horror"", ""psychological horror"", ""thriller""]"
+Q205028,Iron Man 2,2010,Iron Man 2,200000000.0,623933331.0,"[""action"", ""adventure"", ""science fiction"", ""superhero""]"
+Q19842746,Teenage Mutant Ninja Turtles: Out of the Shadows,2016,Teenage Mutant Ninja Turtles: Out of the Shadows,,245600000.0,"[""action"", ""comedy"", ""martial arts"", ""ninja"", ""science fiction""]"
+Q19363691,Money Monster,2016,Money Monster,27000000.0,93282604.0,"[""crime"", ""drama"", ""thriller""]"
+Q19955874,Florence Foster Jenkins,2016,Florence Foster Jenkins (film),29000000.0,48900000.0,"[""biographical"", ""comedy drama""]"
+Q194696,Man on a Ledge,2012,Man on a Ledge,,,"[""action"", ""crime"", ""crime thriller"", ""drama"", ""heist""]"
+Q19865410,Nerve,2016,Nerve (2016 film),20000000.0,,"[""action"", ""adventure"", ""mystery"", ""techno-thriller"", ""thriller""]"
+Q19880793,Lily & Kat,2015,Lily & Kat,,,"[""comedy drama"", ""coming-of-age"", ""romantic comedy""]"
+Q19864298,Looney Tunes: Rabbits Run,2015,Looney Tunes: Rabbits Run,,,"[""adventure"", ""comedy""]"
+Q19310362,Amira & Sam,2014,Amira & Sam,,,"[""romantic comedy""]"
+Q212689,I Am Legend,2007,I Am Legend (film),,585349010.0,"[""action"", ""drama"", ""horror"", ""post-apocalyptic"", ""vampire""]"
+Q21451640,John Wick: Chapter 2,2017,John Wick: Chapter 2,40000000.0,171539887.0,"[""action"", ""crime"", ""neo-noir"", ""splatter"", ""thriller"", ""vigilante""]"
+Q21062112,Sully,2016,Sully (film),60000000.0,125070033.0,"[""biographical"", ""drama""]"
+Q21581258,Motherless Brooklyn,2019,Motherless Brooklyn,,,"[""crime"", ""drama"", ""mystery""]"
+Q21789616,Love Live! The School Idol Movie,2015,Love Live! The School Idol Movie,,,"[""musical""]"
+Q20649537,Tallulah,2016,Tallulah (film),,,"[""LGBTQ-related"", ""drama""]"
+Q218458,25th Hour,2002,25th Hour,,,"[""crime"", ""drama""]"
+Q2300440,Raising Victor Vargas,2002,Raising Victor Vargas,800000.0,2816116.0,"[""comedy drama"", ""coming-of-age"", ""drama""]"
+Q22350752,Good Time,2017,Good Time (film),2000000.0,2026499.0,"[""crime"", ""drama""]"
+Q23010088,Spider-Man: Homecoming,2017,Spider-Man: Homecoming,175000000.0,334201140.0,"[""action"", ""superhero""]"
+Q221113,A.I. Artificial Intelligence,2001,A.I. Artificial Intelligence,100000000.0,78616689.0,"[""drama"", ""post-apocalyptic"", ""science fiction""]"
+Q224130,Fantastic Four,2005,Fantastic Four (2005 film),100000000.0,330600000.0,"[""action"", ""fantasy"", ""science fiction"", ""superhero""]"
+Q22688412,Donald Trump's The Art of the Deal: The Movie,2016,Donald Trump's The Art of the Deal: The Movie,,,"[""biographical"", ""comedy"", ""parody""]"
+Q22977777,Collateral Beauty,2016,Collateral Beauty,,,"[""comedy drama"", ""drama"", ""fantasy"", ""romance""]"
+Q224187,13 Going on 30,2004,13 Going on 30,,,"[""coming-of-age"", ""fantasy"", ""romantic comedy"", ""teen""]"
+Q22350719,Bushwick,2017,Bushwick (film),,,"[""action"", ""adventure""]"
+Q2340655,Inside Llewyn Davis,2013,Inside Llewyn Davis,,,"[""comedy drama"", ""drama"", ""musical""]"
+Q2341849,Little Manhattan,2005,Little Manhattan,,,"[""children's"", ""coming-of-age"", ""romantic comedy""]"
+Q228964,Just My Luck,2006,Just My Luck (2006 film),,,"[""fantasy"", ""romantic comedy""]"
+Q22252061,White Girl,2016,White Girl (2016 film),,,"[""drama""]"
+Q244247,Madagascar 3: Europe's Most Wanted,2012,Madagascar 3: Europe's Most Wanted,145000000.0,746921274.0,"[""children's"", ""comedy"", ""flashback""]"
+Q244333,Percy Jackson & the Olympians: The Lightning Thief,2010,Percy Jackson & the Olympians: The Lightning Thief,95000000.0,226496399.0,"[""action"", ""adventure"", ""fantasy"", ""teen""]"
+Q2529689,Carlito's Way: Rise to Power,2005,Carlito's Way: Rise to Power,,,"[""prison""]"
+Q2392216,Paid in Full,2002,Paid in Full (2002 film),,,"[""action"", ""drama"", ""hood""]"
+Q2368575,The Narrows,2008,The Narrows (film),,,"[""drama""]"
+Q23755497,The Meyerowitz Stories,2017,The Meyerowitz Stories,,,"[""comedy drama""]"
+Q24259920,Golden Exits,2017,Golden Exits,,,"[""drama""]"
+Q270351,American Gangster,2007,American Gangster (film),,266500000.0,"[""action"", ""biographical"", ""crime"", ""crime drama"", ""crime thriller"", ""drama"", ""gangster"", ""historical"", ""historical drama"", ""hood"", ""neo-noir"", ""period drama"", ""suspense"", ""thriller"", ""war""]"
+Q25627545,Ocean's 8,2018,Ocean's 8,70000000.0,297718711.0,"[""action"", ""comedy"", ""crime"", ""female buddy"", ""heist"", ""thriller""]"
+Q2601332,Joshua,2007,Joshua (2007 film),,719968.0,"[""drama"", ""horror"", ""thriller""]"
+Q275120,Captain America: The First Avenger,2011,Captain America: The First Avenger,140000000.0,176654505.0,"[""action"", ""adventure"", ""science fiction"", ""superhero"", ""war""]"
+Q2557556,Made,2001,Made (2001 film),5000000.0,5480653.0,"[""comedy drama"", ""crime""]"
+Q27480769,Lady Bird,2017,Lady Bird (film),10000000.0,35216209.0,"[""LGBTQ-related"", ""comedy drama"", ""drama"", ""tragicomedy""]"
+Q27566067,The Commuter,2018,The Commuter (film),30000000.0,119942387.0,"[""action"", ""mystery"", ""thriller""]"
+Q269331,Precious,2009,Precious (film),,,"[""LGBTQ-related"", ""drama"", ""teen""]"
+Q2681286,War of the Worlds: Goliath,2012,War of the Worlds: Goliath,,,"[""action"", ""dieselpunk"", ""science fiction""]"
+Q2546364,Ash Wednesday,2002,Ash Wednesday (2002 film),,,"[""crime"", ""drama""]"
+Q267866,Little Nicky,2000,Little Nicky,85000000.0,,"[""comedy"", ""fantasy"", ""romantic comedy""]"
+Q2550707,Chinese Coffee,2000,Chinese Coffee,,,"[""drama""]"
+Q27907394,Barry,2016,Barry (2016 film),,,"[""biographical"", ""drama""]"
+Q2931018,CBGB,2013,CBGB (film),,,"[""biographical"", ""drama"", ""musical""]"
+Q2935739,Begin Again,2013,Begin Again (film),8000000.0,,"[""comedy"", ""comedy drama"", ""drama"", ""musical"", ""romance""]"
+Q27957927,Tully,2018,Tully (2018 film),,,"[""comedy""]"
+Q2941237,Chinese Puzzle,2013,Chinese Puzzle,,,"[""LGBTQ-related"", ""drama"", ""romantic comedy""]"
+Q28536668,9/11,2017,9/11 (2017 film),,,"[""drama"", ""thriller""]"
+Q28466244,Beach Rats,2017,Beach Rats,,,"[""LGBTQ-related"", ""drama""]"
+Q28797346,The Incredible Jessica James,2017,The Incredible Jessica James,,,"[""comedy""]"
+Q308681,Lord of War,2005,Lord of War,50000000.0,72617068.0,"[""action"", ""crime"", ""drama""]"
+Q318766,The Terminal,2004,The Terminal,60000000.0,77872883.0,"[""drama"", ""tragicomedy""]"
+Q309366,National Treasure,2004,National Treasure (film),100000000.0,347512318.0,"[""action"", ""adventure"", ""heist"", ""thriller"", ""treasure hunt""]"
+Q327713,Men in Black 3,2012,Men in Black 3,225000000.0,179020854.0,"[""action"", ""comedy"", ""science fiction"", ""time-travel""]"
+Q30638256,The Light of the Moon,2017,The Light of the Moon,,,"[""drama"", ""independent""]"
+Q3053255,Empire State,2013,Empire State (2013 film),,,"[""crime"", ""drama"", ""heist""]"
+Q3178485,Holy Rollers,2010,Holy Rollers (film),,,"[""crime""]"
+Q3341412,The Immigrant,2013,The Immigrant (2013 film),,5867686.0,"[""drama""]"
+Q342876,Across the Universe,2007,Across the Universe (film),,,"[""drama"", ""fantasy"", ""jukebox musical"", ""musical"", ""romance""]"
+Q3381943,Columbus Circle,2012,Columbus Circle (film),,,"[""film noir"", ""thriller""]"
+Q3554374,Vamps,2012,Vamps (film),,,"[""comedy"", ""comedy horror"", ""vampire""]"
+Q3549199,Uncertainty,2008,Uncertainty (film),,,"[""drama"", ""romance""]"
+Q335508,The Curse of the Jade Scorpion,2001,The Curse of the Jade Scorpion,,,"[""comedy"", ""crime""]"
+Q3389472,Pixels,2010,Pixels (2010 film),,,"[""fiction""]"
+Q37325899,Hearts Beat Loud,2018,Hearts Beat Loud,,,"[""LGBTQ-related"", ""drama"", ""musical""]"
+Q380848,Julie & Julia,2009,Julie & Julia,,,"[""biographical"", ""comedy drama"", ""drama"", ""romantic comedy""]"
+Q3569395,Winter's Tale,2014,Winter's Tale (film),,,"[""drama"", ""fantasy"", ""romance""]"
+Q36491820,The Boy Downstairs,2017,The Boy Downstairs,,,"[""comedy drama"", ""romance"", ""romantic comedy""]"
+Q3788447,Deuces Wild,2002,Deuces Wild,,,"[""action"", ""crime"", ""drama""]"
+Q387601,Night at the Museum,2006,Night at the Museum,110000000.0,250863268.0,"[""action comedy"", ""fantasy""]"
+Q3877879,Nola,2003,Nola (film),,,"[""romantic comedy""]"
+Q454398,The Smurfs,2011,The Smurfs (film),110000000.0,563749323.0,"[""children's"", ""comedy"", ""fantasy""]"
+Q428551,The Family Man,2000,The Family Man,60000000.0,124700000.0,"[""Christmas"", ""comedy drama"", ""drama"", ""fantasy"", ""romantic comedy""]"
+Q4254026,The Amazing Spider-Man 2,2014,The Amazing Spider-Man 2,,708982323.0,"[""action"", ""biopunk"", ""science fiction"", ""superhero"", ""teen"", ""thriller""]"
+Q4356154,Prince of Central Park,2000,Prince of Central Park,,,"[""drama""]"
+Q4353258,Disaster Zone: Volcano in New York,2006,Disaster Zone: Volcano in New York,,,"[""disaster""]"
+Q4544899,(Untitled),2009,(Untitled) (2009 film),,,"[""comedy""]"
+Q4154885,The Dancer,2000,The Dancer (2000 film),,,"[""drama""]"
+Q4277569,Mulberry Street,2006,Mulberry Street (film),,,"[""horror"", ""zombie""]"
+Q3991647,Tiny Furniture,2010,Tiny Furniture,,,"[""comedy drama"", ""drama""]"
+Q427091,The Brave One,2007,The Brave One (2007 film),,,"[""crime"", ""drama"", ""thriller""]"
+Q466611,The Incredible Hulk,2008,The Incredible Hulk (film),150000000.0,134806913.0,"[""action"", ""adventure"", ""science fiction"", ""superhero""]"
+Q464964,The Dictator,2012,The Dictator,65000000.0,179379533.0,"[""comedy""]"
+Q465910,Phone Booth,2002,Phone Booth (film),,,"[""action"", ""mystery"", ""psychological thriller"", ""thriller""]"
+Q458802,The Madagascar Penguins in a Christmas Caper,2005,The Madagascar Penguins in a Christmas Caper,,,"[""Christmas"", ""comedy"", ""family""]"
+Q4768146,Anne B. Real,2003,Anne B. Real,,,"[""coming-of-age"", ""teen""]"
+Q4633009,2:22,2017,2:22 (2017 film),,,"[""science fiction"", ""thriller""]"
+Q472313,The Interpreter,2005,The Interpreter (2005 film),,,"[""crime"", ""drama"", ""mystery"", ""political thriller""]"
+Q48313895,Vox Lux,2018,Vox Lux,,,"[""drama"", ""musical""]"
+Q484442,Spider-Man,2002,Spider-Man (2002 film),139000000.0,407022860.0,"[""action"", ""coming-of-age"", ""drama"", ""science fiction"", ""superhero""]"
+Q477865,The Sorcerer's Apprentice,2010,The Sorcerer's Apprentice (2010 film),,215300000.0,"[""action"", ""adventure"", ""comedy"", ""drama"", ""fantasy""]"
+Q487181,Requiem for a Dream,2000,Requiem for a Dream,,7400000.0,"[""drama"", ""horror"", ""independent"", ""mystery"", ""psychological drama"", ""psychological horror"", ""psychological thriller"", ""thriller"", ""tragedy""]"
+Q490464,Enchanted,2007,Enchanted (film),85000000.0,340487652.0,"[""comedy"", ""family"", ""fantasy"", ""live-action/animated"", ""musical"", ""romantic comedy""]"
+Q492089,The Adjustment Bureau,2011,The Adjustment Bureau,50200000.0,127800000.0,"[""action"", ""fantasy"", ""romance"", ""science fiction"", ""thriller""]"
+Q494048,The Bourne Legacy,2012,The Bourne Legacy (film),125000000.0,113203870.0,"[""action"", ""action thriller"", ""adventure"", ""spy"", ""thriller""]"
+Q499851,Now You See Me,2013,Now You See Me (film),,351723989.0,"[""crime"", ""heist""]"
+Q50143448,Detective Chinatown 2,2018,Detective Chinatown 2,,203284.0,"[""action"", ""buddy"", ""comedy"", ""mystery""]"
+Q50325956,Shaft,2019,Shaft (2019 film),35000000.0,21360215.0,"[""action comedy"", ""crime""]"
+Q48673898,Green Book,2018,Green Book (film),23000000.0,321752656.0,"[""LGBTQ-related"", ""biographical"", ""comedy"", ""comedy drama"", ""drama"", ""road movie""]"
+Q4974754,Brooklyn Babylon,2001,Brooklyn Babylon,,,"[""drama""]"
+Q499633,The Time Machine,2002,The Time Machine (2002 film),,,"[""action"", ""dystopian"", ""post-apocalyptic"", ""science fiction"", ""time-travel""]"
+Q48672402,The Goldfinch,2019,The Goldfinch (film),,,"[""drama""]"
+Q4905665,Big Fan,2009,Big Fan,,,"[""American football""]"
+Q52951815,John Wick: Chapter 3 – Parabellum,2019,John Wick: Chapter 3 – Parabellum,75000000.0,171015687.0,"[""action"", ""neo-noir"", ""thriller"", ""vigilante""]"
+Q52151283,Brittany Runs a Marathon,2019,Brittany Runs a Marathon,,,"[""drama""]"
+Q5104228,Choking Man,2006,Choking Man,,,"[""drama""]"
+Q572437,Don't Say a Word,2001,Don't Say a Word,50000000.0,100000000.0,"[""drama"", ""heist"", ""mystery"", ""psychological thriller""]"
+Q5478692,Frances Ha,2012,Frances Ha,3000000.0,11300000.0,"[""comedy"", ""comedy drama"", ""coming-of-age"", ""drama""]"
+Q56312570,Uncut Gems,2019,Uncut Gems,19000000.0,50000000.0,"[""comedy drama"", ""crime"", ""drama"", ""thriller""]"
+Q565623,Kill Your Darlings,2013,Kill Your Darlings (2013 film),,,"[""LGBTQ-related"", ""biographical"", ""drama"", ""romance"", ""thriller""]"
+Q5429259,Fading Gigolo,2013,Fading Gigolo,,,"[""comedy"", ""romantic comedy""]"
+Q5466990,"For a Good Time, Call...",2012,"For a Good Time, Call...",,,"[""comedy""]"
+Q55287239,The Sun Is Also a Star,2019,The Sun Is Also a Star,,,"[""drama"", ""romance""]"
+Q55633484,Someone Great,2019,Someone Great (film),,,"[""LGBTQ-related"", ""comedy""]"
+Q55642298,The Kitchen,2019,The Kitchen (2019 film),,,"[""comedy drama"", ""crime"", ""drama""]"
+Q593726,P.S. I Love You,2007,P.S. I Love You (film),,,"[""drama"", ""romantic comedy""]"
+Q58411015,21 Bridges,2019,21 Bridges,,,"[""action"", ""detective"", ""thriller""]"
+Q603857,"11'09""01 September 11",2002,11′09″01 September 11,,,"[""drama""]"
+Q6058003,Into the Fire,2005,Into the Fire (2005 film),,,"[""drama""]"
+Q610471,Very Good Girls,2013,Very Good Girls,,,"[""drama"", ""romance""]"
+Q602600,Death to Smoochy,2002,Death to Smoochy,,,"[""black comedy""]"
+Q59572,In the Cut,2003,In the Cut (film),,,"[""drama"", ""erotic"", ""erotic thriller"", ""mystery"", ""neo-noir"", ""thriller""]"
+Q651196,Hellboy II: The Golden Army,2008,Hellboy II: The Golden Army,85000000.0,160388063.0,"[""action"", ""apocalyptic"", ""fantasy"", ""horror"", ""monster"", ""science fiction"", ""science fiction action"", ""science fiction horror"", ""superhero""]"
+Q61883088,Ghostbusters: Afterlife,2021,Ghostbusters: Afterlife,75000000.0,129360575.0,"[""comedy"", ""ghost"", ""science fiction"", ""speculative fiction""]"
+Q63643994,West Side Story,2021,West Side Story (2021 film),100000000.0,15095067.0,"[""musical"", ""romance""]"
+Q64338076,The King of Staten Island,2020,The King of Staten Island,35000000.0,2200000.0,"[""comedy"", ""drama""]"
+Q629596,Friends with Benefits,2011,Friends with Benefits (film),,,"[""comedy"", ""romance"", ""romantic comedy""]"
+Q647546,Cinderella Man,2005,Cinderella Man,,,"[""biographical"", ""boxing"", ""drama""]"
+Q632680,Remember Me,2010,Remember Me (2010 film),,,"[""drama"", ""romance""]"
+Q6494300,Last Days of Coney Island,2015,Last Days of Coney Island,,,"[""neo-noir""]"
+Q63250124,The Boys in the Band,2020,The Boys in the Band (2020 film),,,"[""LGBTQ-related"", ""drama""]"
+Q63698573,In the Heights,2021,In the Heights (film),,,"[""drama"", ""musical""]"
+Q64069446,Coming 2 America,2021,Coming 2 America,,,"[""comedy""]"
+Q669628,Sky Captain and the World of Tomorrow,2004,Sky Captain and the World of Tomorrow,70000000.0,57958696.0,"[""action"", ""adventure"", ""alternate history"", ""dieselpunk"", ""science fiction"", ""speculative fiction""]"
+Q682549,Mr. Popper's Penguins,2011,Mr. Popper's Penguins (film),55000000.0,183200000.0,"[""comedy"", ""family""]"
+Q695297,August Rush,2007,August Rush,30000000.0,66100000.0,"[""action"", ""musical"", ""romance""]"
+Q68934496,Spider-Man: No Way Home,2021,Spider-Man: No Way Home,200000000.0,814115070.0,"[""action"", ""adventure"", ""science fiction"", ""superhero"", ""technofantasy""]"
+Q65921361,Tom & Jerry,2021,Tom and Jerry (2021 American film),50000000.0,132000000.0,"[""comedy"", ""family"", ""live-action/animated"", ""speculative fiction""]"
+Q6929072,Mr. Peabody & Sherman,2014,Mr. Peabody & Sherman,145000000.0,275698039.0,"[""adventure"", ""buddy"", ""children's"", ""comedy"", ""family"", ""fantasy"", ""science fiction"", ""science fiction comedy"", ""time-travel""]"
+Q683734,Coyote Ugly,2000,Coyote Ugly,45000000.0,,"[""drama"", ""musical"", ""romantic comedy""]"
+Q681092,The Happening,2008,The Happening (2008 film),,,"[""action"", ""adventure"", ""apocalyptic"", ""comedy"", ""comedy horror"", ""disaster"", ""drama"", ""fantasy"", ""horror"", ""mystery"", ""post-apocalyptic"", ""psychological drama"", ""psychological horror"", ""psychological thriller"", ""science fiction"", ""science fiction horror"", ""supernatural"", ""supernatural horror"", ""thriller""]"
+Q673627,The International,2009,The International (2009 film),50000000.0,,"[""action"", ""mystery"", ""political thriller""]"
+Q703931,Pride and Glory,2008,Pride and Glory (film),,,"[""crime"", ""drama""]"
+Q7304316,Red Hook Summer,2012,Red Hook Summer,,,"[""coming-of-age"", ""drama"", ""hood""]"
+Q719823,Two Weeks Notice,2002,Two Weeks Notice,,,"[""romantic comedy""]"
+Q7111179,Our Song,2000,Our Song (film),,,"[""coming-of-age"", ""drama"", ""female buddy""]"
+Q708306,Arthur,2011,Arthur (2011 film),,,"[""romantic comedy""]"
+Q752313,Bridget Jones's Diary,2001,Bridget Jones's Diary,26000000.0,71543427.0,"[""Christmas"", ""comedy"", ""romantic comedy""]"
+Q741042,Panic Room,2002,Panic Room,48000000.0,196397415.0,"[""crime thriller"", ""drama""]"
+Q757250,The Wild,2006,The Wild,80000000.0,102338515.0,"[""adventure"", ""children's"", ""comedy""]"
+Q751805,Daredevil,2003,Daredevil (film),78000000.0,,"[""action"", ""crime thriller"", ""drama"", ""martial arts"", ""superhero"", ""thriller"", ""vigilante""]"
+Q75034904,Passing,2021,Passing (film),10000000.0,,"[""drama""]"
+Q7563712,"Sorry, Haters",2005,"Sorry, Haters",,,"[""drama""]"
+Q7713813,The Angriest Man in Brooklyn,2014,The Angriest Man in Brooklyn,,,"[""comedy drama""]"
+Q761548,No Reservations,2007,No Reservations (film),28000000.0,,"[""drama"", ""romantic comedy""]"
+Q7730284,The Disappearance of Eleanor Rigby,2013,The Disappearance of Eleanor Rigby,3000000.0,985007.0,"[""drama"", ""melodrama"", ""romance""]"
+Q773998,Two Lovers,2008,Two Lovers (2008 film),,,"[""drama"", ""romance""]"
+Q786038,We Own the Night,2007,We Own the Night (film),,,"[""crime"", ""drama"", ""neo-noir"", ""police"", ""thriller""]"
+Q778979,Tower Heist,2011,Tower Heist,,,"[""comedy"", ""heist""]"
+Q797938,Babylon A.D.,2008,Babylon A.D.,,72000000.0,"[""action"", ""dystopian"", ""science fiction""]"
+Q816772,I'm Not There,2007,I'm Not There,,,"[""biographical"", ""drama"", ""musical""]"
+Q804002,Bait,2000,Bait (2000 film),,,"[""action comedy""]"
+Q828547,World Trade Center,2006,World Trade Center (film),63000000.0,,"[""disaster"", ""docudrama"", ""drama""]"
+Q826815,Music and Lyrics,2007,Music and Lyrics,,,"[""musical"", ""romantic comedy""]"
+Q869719,The Taking of Pelham 123,2009,The Taking of Pelham 123 (2009 film),100000000.0,150166126.0,"[""action"", ""crime"", ""heist"", ""thriller""]"
+Q892735,The Great Gatsby,2013,The Great Gatsby (2013 film),,353641895.0,"[""drama"", ""historical"", ""romance""]"
+Q860479,"Synecdoche, New York",2008,"Synecdoche, New York",20000000.0,4500000.0,"[""drama""]"
+Q918769,Extremely Loud and Incredibly Close,2011,Extremely Loud & Incredibly Close (film),40000000.0,47847881.0,"[""coming-of-age"", ""drama""]"
+Q866048,Last Vegas,2013,Last Vegas,,,"[""buddy"", ""comedy"", ""romantic comedy""]"
+Q916221,Glitter,2001,Glitter (film),,,"[""drama"", ""musical"", ""romance""]"
+Q849140,Cop Out,2010,Cop Out (2010 film),,,"[""buddy"", ""buddy cop"", ""comedy""]"
+Q909445,Shame,2011,Shame (2011 film),,,"[""drama"", ""erotic""]"
+Q949879,Elf,2003,Elf (film),33000000.0,177874109.0,"[""Christmas"", ""comedy"", ""family"", ""fantasy""]"
+Q958417,You Don't Mess with the Zohan,2008,You Don't Mess with the Zohan,90000000.0,199936011.0,"[""action"", ""parody""]"
+Q970089,Unfaithful,2002,Unfaithful (2002 film),50000000.0,119137784.0,"[""crime"", ""drama"", ""erotic"", ""erotic thriller""]"
+Q954703,A Home at the End of the World,2004,A Home at the End of the World (film),,1548955.0,"[""LGBTQ-related"", ""drama"", ""romance"", ""teen""]"
+Q96965188,The Vigil,2019,The Vigil (2019 film),,1900000.0,"[""horror""]"
+Q95856810,I'm No Longer Here,2019,I'm No Longer Here,,,"[""drama""]"
+Q971468,Serendipity,2001,Serendipity (film),28000000.0,,"[""Christmas"", ""romantic comedy""]"
+Q936808,Stay,2005,Stay (2005 film),,,"[""drama""]"
+Q939163,Chelsea Walls,2001,Chelsea Walls,,,"[""drama""]"
+</script>
+<script type="text/csv" id="csv-places">
+place_qid,label,borough_qids,instance_of,n_boroughs,level
+Q11259,Times Square,"[""Q11299""]","{""Q123705"": ""neighborhood"", ""Q174782"": ""square""}",1,neighborhood
+Q6841642,Middle Village,"[""Q18424""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q189074,Harlem,"[""Q11299""]","{""Q17343829"": ""unincorporated community"", ""Q55237813"": ""village of New York"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q202175,Ellis Island,"[""Q11299""]","{""Q23442"": ""island""}",1,site
+Q205380,Greenwich Village,"[""Q11299""]","{""Q20856087"": ""NRHP district"", ""Q61297932"": ""neighborhood of Manhattan"", ""Q748198"": ""gay village""}",1,neighborhood
+Q11260,Broadway,"[""Q11299""]","{""Q79007"": ""street""}",1,site
+Q1145574,Jackson Heights,"[""Q18424""]","{""Q123705"": ""neighborhood"", ""Q748198"": ""gay village""}",1,neighborhood
+Q581044,Lincoln Center for the Performing Arts,"[""Q11299""]","{""Q1329623"": ""cultural center"", ""Q3469910"": ""performing arts center""}",1,site
+Q219555,New York Public Library,"[""Q11299""]","{""Q163740"": ""nonprofit organization"", ""Q26271642"": ""library network"", ""Q28564"": ""public library""}",1,site
+Q954207,Central Park Zoo,"[""Q11299""]","{""Q43501"": ""zoo""}",1,site
+Q2724557,Bleecker Street,"[""Q11299""]","{""Q79007"": ""street""}",1,site
+Q5123248,City Island,"[""Q18426""]","{""Q23442"": ""island"", ""Q61298104"": ""neighborhood in The Bronx""}",1,neighborhood
+Q1058775,Flushing,"[""Q18424""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q909592,Washington Square Park,"[""Q11299""]","{""Q22746"": ""urban park""}",1,site
+Q1857997,Manhattanville,"[""Q11299""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q11274,Chrysler Building,"[""Q11299""]","{""Q11303"": ""skyscraper""}",1,site
+Q628201,Coney Island,"[""Q18419""]","{""Q1021711"": ""seaside resort"", ""Q123705"": ""neighborhood"", ""Q40080"": ""beach""}",1,neighborhood
+Q217717,American Museum of Natural History,"[""Q11299""]","{""Q163740"": ""nonprofit organization"", ""Q1970365"": ""natural history museum"", ""Q2385804"": ""educational institution""}",1,site
+Q11290,Grand Central Terminal,"[""Q11299""]","{""Q1339195"": ""station building"", ""Q55485"": ""dead-end railway station"", ""Q55491"": ""underground railway station"", ""Q7886778"": ""union station""}",1,site
+Q840133,Hell's Kitchen,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q1139990,San Juan Hill,"[""Q11299""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q1370292,Washington Heights,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q9202,Statue of Liberty,"[""Q11299""]","{""Q1440300"": ""observation tower"", ""Q1779653"": ""colossal statue"", ""Q179700"": ""statue"", ""Q43113623"": ""part of UNESCO World Heritage Site""}",1,site
+Q201469,Solomon R. Guggenheim Museum,"[""Q11299""]","{""Q207694"": ""art museum"", ""Q24699794"": ""museum building""}",1,site
+Q8685,John F. Kennedy International Airport,"[""Q18424""]","{""Q644371"": ""international airport"", ""Q94993988"": ""commercial traffic aerodrome""}",1,site
+Q1859121,1 Hanover Square,"[""Q11299""]","{""Q10882966"": ""exchange building""}",1,site
+Q1810563,81st Street – Museum of Natural History,"[""Q11299""]","{""Q22808403"": ""underground station"", ""Q928830"": ""metro station""}",1,site
+Q4638574,47th Street,"[""Q11299""]","{""Q79007"": ""street""}",1,site
+Q2224706,33rd Street,"[""Q11299""]","{""Q22808403"": ""underground station"", ""Q928830"": ""metro station""}",1,site
+Q680614,30 Rockefeller Plaza,"[""Q11299""]","{""Q11303"": ""skyscraper""}",1,site
+Q904023,5 Pointz,"[""Q18424""]","{""Q41176"": ""building""}",1,site
+Q2070847,77th Street,"[""Q11299""]","{""Q22808403"": ""underground station"", ""Q928830"": ""metro station""}",1,site
+Q619124,Apollo Theater,"[""Q11299""]","{""Q41253"": ""movie theater"", ""Q622425"": ""nightclub"", ""Q8719053"": ""music venue""}",1,site
+Q4792130,Arlene's Grocery,"[""Q11299""]","{""Q17350442"": ""venue""}",1,site
+Q121765,Astoria,"[""Q18424""]","{""Q61298024"": ""neighborhood in Queens""}",1,neighborhood
+Q2892166,Bay Ridge,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q2892339,Bayside,"[""Q18424""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q2178916,Battery Weed,"[""Q18432""]","{""Q56344492"": ""artillery battery""}",1,site
+Q816268,Belvedere Castle,"[""Q11299""]","{""Q180174"": ""folly""}",1,site
+Q2894927,Bellevue Hospital Center,"[""Q11299""]","{""Q16917"": ""hospital"", ""Q7257872"": ""public hospital""}",1,site
+Q2911280,Borough Park,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q895431,Bowery Ballroom,"[""Q11299""]","{""Q1060829"": ""concert hall""}",1,site
+Q785788,Bowery,"[""Q11299""]","{""Q56061"": ""administrative territorial entity"", ""Q61297932"": ""neighborhood of Manhattan"", ""Q83620"": ""thoroughfare""}",1,neighborhood
+Q929403,Brooklyn Borough Hall,"[""Q18419""]","{""Q25550691"": ""city hall""}",1,site
+Q915813,Brighton Beach,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q2288728,Bushwick,"[""Q18419""]","{""Q61298320"": ""neighborhood in Brooklyn"", ""Q748198"": ""gay village""}",1,neighborhood
+Q125006,Brooklyn Bridge,"[""Q11299"", ""Q18419""]","{""Q12042110"": ""steel bridge"", ""Q1210334"": ""railway bridge"", ""Q1243306"": ""multi-level bridge"", ""Q12570"": ""suspension bridge"", ""Q158555"": ""cable-stayed bridge"", ""Q537127"": ""road bridge""}",2,site
+Q632682,Brooklyn Museum,"[""Q18419""]","{""Q163740"": ""nonprofit organization"", ""Q207694"": ""art museum"", ""Q33506"": ""museum""}",1,site
+Q1022965,CBGB,"[""Q11299""]","{""Q622425"": ""nightclub"", ""Q8719053"": ""music venue""}",1,site
+Q5031191,Canarsie,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q3378613,Carlyle Hotel,"[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q5046569,Carroll Gardens,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q200959,Carnegie Hall,"[""Q11299""]","{""Q57660343"": ""performing arts building""}",1,site
+Q160409,Central Park,"[""Q11299""]","{""Q22746"": ""urban park""}",1,site
+Q5061605,Central Park Carousel,"[""Q11299""]","{""Q208322"": ""carousel""}",1,site
+Q1069129,Chelsea,"[""Q11299""]","{""Q15243209"": ""historic district"", ""Q61297932"": ""neighborhood of Manhattan"", ""Q748198"": ""gay village""}",1,neighborhood
+Q1069142,Chelsea Piers,"[""Q11299""]","{""Q4830453"": ""business"", ""Q6881511"": ""enterprise"", ""Q811979"": ""built structure""}",1,site
+Q866332,Chinatown,"[""Q11299""]","{""Q202509"": ""Chinatown"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q1086990,Christopher Street,"[""Q11299""]","{""Q29469577"": ""LGBT historic place"", ""Q83620"": ""thoroughfare""}",1,site
+Q1072882,Citi Field,"[""Q18424""]","{""Q595452"": ""baseball venue""}",1,site
+Q109968,Columbus Circle,"[""Q11299""]","{""Q1529"": ""traffic circle"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q4819193,Comedy Cellar,"[""Q11299""]","{""Q2814066"": ""comedy club""}",1,site
+Q5149905,Columbia University School of the Arts,"[""Q11299""]","{""Q383092"": ""art academy""}",1,site
+Q1130938,Copacabana,"[""Q11299""]","{""Q622425"": ""nightclub""}",1,site
+Q2614974,Coney Island-Stilwell Avenue,"[""Q18419""]","{""Q11670533"": ""elevated station"", ""Q20202072"": ""terminus"", ""Q22808404"": ""station located on surface"", ""Q928830"": ""metro station""}",1,site
+Q4131558,Coyote Ugly Saloon,"[""Q11299""]","{""Q187456"": ""bar""}",1,site
+Q2354222,Crown Heights,"[""Q18419""]","{""Q61298320"": ""neighborhood in Brooklyn""}",1,neighborhood
+Q842578,Deutsche Bank Center,"[""Q11299""]","{""Q118896406"": ""twin towers""}",1,site
+Q1043326,East Village,"[""Q11299""]","{""Q1797194"": ""arts district"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q1069687,East Harlem,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q9188,Empire State Building,"[""Q11299""]","{""Q1021645"": ""office building"", ""Q11303"": ""skyscraper""}",1,site
+Q124973,Franklin D. Roosevelt East River Drive,"[""Q11299""]","{""Q269949"": ""highway""}",1,site
+Q858689,Federal Hall,"[""Q11299""]","{""Q1967454"": ""National Memorial of the United States""}",1,site
+Q62460,Far Rockaway,"[""Q18424""]","{""Q123705"": ""neighborhood"", ""Q17343829"": ""unincorporated community""}",1,neighborhood
+Q109858,Fifth Avenue,"[""Q11299""]","{""Q134530854"": ""north-south avenue in Manhattan"", ""Q21000333"": ""shopping street"", ""Q7543083"": ""avenue""}",1,site
+Q21712009,"Firehouse, Hook & Ladder Company 8","[""Q11299""]","{""Q1195942"": ""fire station""}",1,site
+Q840381,Flatbush,"[""Q18419""]","{""Q61298320"": ""neighborhood in Brooklyn""}",1,neighborhood
+Q5453598,First Presbyterian Church,"[""Q11299""]","{""Q16970"": ""church building""}",1,site
+Q745296,Flushing Meadows–Corona Park,"[""Q18424""]","{""Q22746"": ""urban park""}",1,site
+Q125821,George Washington Bridge,"[""Q11299""]","{""Q1243306"": ""multi-level bridge"", ""Q12570"": ""suspension bridge"", ""Q537127"": ""road bridge"", ""Q7814330"": ""toll bridge""}",1,site
+Q5593640,Gramercy Theatre,"[""Q11299""]","{""Q24354"": ""theatre building"", ""Q41253"": ""movie theater"", ""Q8719053"": ""music venue""}",1,site
+Q5598121,Gray's Papaya,"[""Q11299""]","{""Q11707"": ""restaurant""}",1,site
+Q1139579,Grand Army Plaza,"[""Q11299""]","{""Q174782"": ""square"", ""Q22698"": ""park""}",1,site
+Q1191972,Gramercy Park,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q239043,Green-Wood Cemetery,"[""Q18419""]","{""Q2052698"": ""rural cemetery""}",1,site
+Q5645778,Hammerstein Ballroom,"[""Q11299""]","{""Q1076486"": ""sports venue"", ""Q805353"": ""ballroom"", ""Q8719053"": ""music venue""}",1,site
+Q2646503,Hart Island,"[""Q18426""]","{""Q23442"": ""island""}",1,site
+Q11297,Headquarters of the United Nations,"[""Q11299""]","{""Q1021645"": ""office building"", ""Q1497364"": ""building complex""}",1,site
+Q240711,Hotel Chelsea,"[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q952270,"Intrepid Sea, Air & Space Museum","[""Q11299""]","{""Q163740"": ""nonprofit organization"", ""Q1863818"": ""maritime museum"", ""Q2772772"": ""military museum"", ""Q3152824"": ""cultural institution"", ""Q4828724"": ""aviation museum""}",1,site
+Q1636278,Inwood Hill Park,"[""Q11299""]","{""Q22698"": ""park""}",1,site
+Q97354861,Jamaica Hospital Medical Center,"[""Q18424""]","{""Q16917"": ""hospital""}",1,site
+Q1320403,Jamaica,"[""Q18424""]","{""Q61298024"": ""neighborhood in Queens""}",1,neighborhood
+Q3123802,Jazz at Lincoln Center,"[""Q11299""]","{""Q163740"": ""nonprofit organization"", ""Q3469910"": ""performing arts center""}",1,site
+Q319654,LaGuardia Airport,"[""Q18424""]","{""Q1248784"": ""airport"", ""Q644371"": ""international airport"", ""Q94993988"": ""commercial traffic aerodrome""}",1,site
+Q319821,Liberty Island,"[""Q11299""]","{""Q23442"": ""island"", ""Q358"": ""heritage site""}",1,site
+Q109739,Lexington Avenue,"[""Q11299""]","{""Q134530854"": ""north-south avenue in Manhattan"", ""Q83620"": ""thoroughfare""}",1,site
+Q3739789,Jeffrey's Hook Light,"[""Q11299""]","{""Q39715"": ""lighthouse""}",1,site
+Q1511813,Lower East Side,"[""Q11299""]","{""Q123705"": ""neighborhood"", ""Q56061"": ""administrative territorial entity""}",1,neighborhood
+Q11253,Lower Manhattan,"[""Q11299""]","{""Q738570"": ""central business district""}",1,site
+Q7634840,Lunt-Fontanne Theatre,"[""Q11299""]","{""Q235065"": ""Broadway theatre"", ""Q24354"": ""theatre building"", ""Q41253"": ""movie theater""}",1,site
+Q109849,Madison Avenue,"[""Q11299""]","{""Q134530854"": ""north-south avenue in Manhattan"", ""Q79007"": ""street""}",1,site
+Q6728094,Madison Square Garden Bowl,"[""Q18424""]","{""Q1076486"": ""sports venue""}",1,site
+Q110000,Madison Square and Madison Square Park,"[""Q11299""]","{""Q174782"": ""square"", ""Q22746"": ""urban park""}",1,site
+Q186125,Madison Square Garden,"[""Q11299""]","{""Q1763828"": ""multi-purpose hall"", ""Q27951514"": ""indoor arena""}",1,site
+Q125050,Manhattan Bridge,"[""Q11299"", ""Q18419""]","{""Q110848334"": ""double-decker bridge"", ""Q1210334"": ""railway bridge"", ""Q12570"": ""suspension bridge"", ""Q537127"": ""road bridge""}",2,site
+Q2555514,Mets – Willets Point,"[""Q18424""]","{""Q11670533"": ""elevated station"", ""Q22808404"": ""station located on surface"", ""Q928830"": ""metro station""}",1,site
+Q160236,Metropolitan Museum of Art,"[""Q11299""]","{""Q11396960"": ""production company"", ""Q163740"": ""nonprofit organization"", ""Q207694"": ""art museum"", ""Q2085381"": ""publishing house""}",1,site
+Q10583424,The Metropolitan Opera,"[""Q11299""]","{""Q11396960"": ""production company"", ""Q20819922"": ""opera company"", ""Q43229"": ""organization""}",1,site
+Q11249,Midtown Manhattan,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q1934308,Mulberry Street,"[""Q11299""]","{""Q83620"": ""thoroughfare""}",1,site
+Q188740,Museum of Modern Art,"[""Q11299""]","{""Q11396960"": ""production company"", ""Q163740"": ""nonprofit organization"", ""Q207694"": ""art museum"", ""Q24699794"": ""museum building"", ""Q33506"": ""museum"", ""Q97662266"": ""museum of modern art""}",1,site
+Q4822403,New Brighton,"[""Q18432""]","{""Q61298209"": ""neighborhood in Staten Island""}",1,neighborhood
+Q2790405,New York County Courthouse,"[""Q11299""]","{""Q64037785"": ""county courthouse""}",1,site
+Q54451,Pennsylvania Station,"[""Q11299""]","{""Q22808403"": ""underground station"", ""Q55490"": ""through station"", ""Q55491"": ""underground railway station"", ""Q7886778"": ""union station""}",1,site
+Q109711,Park Avenue,"[""Q11299"", ""Q18426""]","{""Q134530854"": ""north-south avenue in Manhattan"", ""Q79007"": ""street""}",2,site
+Q2607610,Park Slope,"[""Q18419""]","{""Q123705"": ""neighborhood"", ""Q748198"": ""gay village""}",1,neighborhood
+Q7148213,Patsy's Pizzeria,"[""Q11299""]","{""Q11707"": ""restaurant""}",1,site
+Q14707174,Pennsylvania Station,"[""Q11299""]","{""Q1339195"": ""station building"", ""Q22808403"": ""underground station""}",1,site
+Q7170180,Pershing Square Building,"[""Q11299""]","{""Q1021645"": ""office building""}",1,site
+Q1066676,Plaza Hotel,"[""Q11299""]","{""Q11303"": ""skyscraper"", ""Q18142"": ""tower block"", ""Q27686"": ""hotel"", ""Q628858"": ""workplace""}",1,site
+Q1049632,Prospect Park,"[""Q18419""]","{""Q22698"": ""park"", ""Q22746"": ""urban park""}",1,site
+Q1058899,Prospect Park Zoo,"[""Q18419""]","{""Q43501"": ""zoo""}",1,site
+Q125157,Queensboro Bridge,"[""Q11299"", ""Q18424""]","{""Q1210334"": ""railway bridge"", ""Q1429218"": ""cantilever bridge"", ""Q537127"": ""road bridge""}",2,site
+Q606796,Pulaski Bridge,"[""Q18419"", ""Q18424""]","{""Q1068842"": ""footbridge"", ""Q12280"": ""bridge"", ""Q537127"": ""road bridge"", ""Q911663"": ""bascule bridge""}",2,site
+Q3417784,Rainbow Room,"[""Q11299""]","{""Q11707"": ""restaurant""}",1,site
+Q753437,Radio City Music Hall,"[""Q11299""]","{""Q1060829"": ""concert hall"", ""Q24354"": ""theatre building""}",1,site
+Q1781122,Red Hook,"[""Q18419""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q11277,Rockefeller Center,"[""Q11299""]","{""Q11315"": ""shopping center"", ""Q1497364"": ""building complex"", ""Q18142"": ""tower block"", ""Q4298922"": ""mixed-use development""}",1,site
+Q7332840,Ridgewood,"[""Q18424""]","{""Q61298024"": ""neighborhood in Queens""}",1,neighborhood
+Q30172759,Ritz Tower,"[""Q11299""]","{""Q13402009"": ""apartment building"", ""Q18142"": ""tower block""}",1,site
+Q120119,Rikers Island,"[""Q18426""]","{""Q23442"": ""island""}",1,site
+Q1339602,Riverside Park,"[""Q11299""]","{""Q22698"": ""park""}",1,site
+Q4380603,Riegelmann Boardwalk,"[""Q18419""]","{""Q11111030"": ""boardwalk""}",1,site
+Q7761492,The Roosevelt Hotel,"[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q641980,Roosevelt Island Tramway,"[""Q11299""]","{""Q44667495"": ""urban aerial tramway route""}",1,site
+Q909777,Roosevelt Island,"[""Q11299""]","{""Q162602"": ""river island"", ""Q23442"": ""island""}",1,site
+Q564516,Serendipity 3,"[""Q11299""]","{""Q11707"": ""restaurant"", ""Q1941779"": ""fashion house""}",1,site
+Q7452367,Septuagesimo Uno,"[""Q11299""]","{""Q1470855"": ""pocket park""}",1,site
+Q1056326,Shea Stadium,"[""Q18424""]","{""Q74539696"": ""defunct sports venue""}",1,site
+Q902461,Sheep Meadow,"[""Q11299""]","{""Q7777019"": ""meadow""}",1,site
+Q4524180,Sheepshead Bay,"[""Q18419""]","{""Q61298320"": ""neighborhood in Brooklyn""}",1,neighborhood
+Q461572,SoHo,"[""Q11299""]","{""Q1797194"": ""arts district"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q223000,South Street Seaport,"[""Q11299""]","{""Q11315"": ""shopping center"", ""Q123705"": ""neighborhood""}",1,neighborhood
+Q96406036,Sony Hall,"[""Q11299""]","{""Q24354"": ""theatre building"", ""Q8719053"": ""music venue""}",1,site
+Q7573714,Sparks Steak House,"[""Q11299""]","{""Q11707"": ""restaurant""}",1,site
+Q7600483,Stapleton,"[""Q18432""]","{""Q123705"": ""neighborhood""}",1,neighborhood
+Q941763,St. Patrick's Old Cathedral,"[""Q11299""]","{""Q120560"": ""minor basilica"", ""Q317557"": ""parish church"", ""Q56242215"": ""Catholic cathedral""}",1,site
+Q1048582,Staten Island Ferry,"[""Q18432""]","{""Q18984099"": ""ferry route""}",1,site
+Q2322983,The St. Regis Hotel,"[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q7401755,Saint Malachy's Roman Catholic Church,"[""Q11299""]","{""Q1088552"": ""Catholic church building""}",1,site
+Q1261362,Stonewall Inn,"[""Q11299""]","{""Q187456"": ""bar"", ""Q29469577"": ""LGBT historic place""}",1,site
+Q3500024,Strand Bookstore,"[""Q11299""]","{""Q200764"": ""book vendor""}",1,site
+Q2270906,Sunset Park,"[""Q18419""]","{""Q123705"": ""neighborhood"", ""Q15243209"": ""historic district"", ""Q22698"": ""park""}",1,neighborhood
+Q4022491,Tavern on the Green,"[""Q11299""]","{""Q11707"": ""restaurant""}",1,site
+Q829806,The Dakota,"[""Q11299""]","{""Q13402009"": ""apartment building""}",1,site
+Q1138030,The Cloisters,"[""Q11299""]","{""Q207694"": ""art museum"", ""Q61781831"": ""curatorial department""}",1,site
+Q13689,The Battery,"[""Q11299""]","{""Q22746"": ""urban park""}",1,site
+Q13511772,The Gaslight Cafe,"[""Q11299""]","{""Q17350442"": ""venue"", ""Q30022"": ""caf\u00e9""}",1,site
+Q14707458,"The Standard, High Line","[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q1634948,The Town Hall,"[""Q11299""]","{""Q3469910"": ""performing arts center""}",1,site
+Q3522417,The Ramble and Lake,"[""Q11299""]","{""Q2221906"": ""geographic location""}",1,site
+Q2662015,Theater District,"[""Q11299""]","{""Q1797194"": ""arts district"", ""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q868772,Trump Tower,"[""Q11299""]","{""Q11303"": ""skyscraper""}",1,site
+Q866896,Trinity Church,"[""Q11299""]","{""Q16970"": ""church building"", ""Q43229"": ""organization""}",1,site
+Q766014,Tribeca,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q429687,Upper West Side,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q455587,Upper East Side,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q125673,Verrazzano-Narrows Bridge,"[""Q18419"", ""Q18432""]","{""Q110848334"": ""double-decker bridge"", ""Q12570"": ""suspension bridge"", ""Q537127"": ""road bridge"", ""Q7814330"": ""toll bridge""}",2,site
+Q670623,Village Vanguard,"[""Q11299""]","{""Q1684522"": ""jazz club""}",1,site
+Q1123997,"Waldorf-Astoria Hotel (New York, N.Y.)","[""Q11299""]","{""Q27686"": ""hotel""}",1,site
+Q2615127,West Eighth Street – New York Aquarium,"[""Q18419""]","{""Q22808404"": ""station located on surface"", ""Q928830"": ""metro station""}",1,site
+Q1191048,West Village,"[""Q11299""]","{""Q61297932"": ""neighborhood of Manhattan""}",1,neighborhood
+Q639791,Whitney Museum of American Art,"[""Q11299""]","{""Q15090615"": ""arts venue"", ""Q163740"": ""nonprofit organization"", ""Q207694"": ""art museum""}",1,site
+Q217652,Woolworth Building,"[""Q11299""]","{""Q11303"": ""skyscraper""}",1,site
+Q771572,Williamsburg,"[""Q18419""]","{""Q123705"": ""neighborhood"", ""Q17343829"": ""unincorporated community"", ""Q748198"": ""gay village""}",1,neighborhood
+Q1465377,Wonder Wheel,"[""Q18419""]","{""Q202570"": ""Ferris wheel""}",1,site
+Q675214,Yankee Stadium,"[""Q18426""]","{""Q595452"": ""baseball venue"", ""Q74539696"": ""defunct sports venue""}",1,site
+Q753529,Yankee Stadium,"[""Q18426""]","{""Q595452"": ""baseball venue""}",1,site
+WTC_ORIG,World Trade Center (original),"[""Q11299""]","{""Q1497364"": ""building complex"", ""Q19860854"": ""destroyed building or structure""}",1,site
+WTC_NEW,World Trade Center site (rebuilt),"[""Q11299""]","{""Q2221906"": ""geographic location""}",1,site
+</script>
+<script type="text/csv" id="csv-links">
+film_qid,place_qid,method,in_p840
+Q101112656,Q9202,wikilink,False
+Q102036260,Q1511813,wikilink,False
+Q1027387,Q753437,wikilink,False
+Q1048360,Q160409,wikilink,False
+Q104849295,Q6841642,p840,True
+Q1052260,Q11259,p840,True
+Q1062846,Q829806,wikilink,False
+Q1072224,Q1066676,wikilink,False
+Q107389143,Q455587,wikilink,False
+Q108422754,Q160409,wikilink,False
+Q110271518,Q125006,wikilink,False
+Q11060926,Q219555,wikilink,False
+Q11060926,Q239043,wikilink,False
+Q1116772,Q619124,wikilink,False
+Q112183404,Q189074,p840,True
+Q112183404,Q223000,wikilink,False
+Q112183404,Q7148213,wikilink,False
+Q1122149,Q619124,wikilink,False
+Q1123917,Q429687,wikilink,False
+Q1125349,Q11277,wikilink,False
+Q1125349,Q160409,wikilink,False
+Q1125349,Q3522417,wikilink,False
+Q113549,Q202175,p840,True
+Q1139016,Q201469,wikilink,False
+Q1139801,Q160409,wikilink,False
+Q1140439,Q186125,wikilink,False
+Q1140439,Q675214,wikilink,False
+Q1143310,Q628201,wikilink,False
+Q1148704,Q5645778,wikilink,False
+Q1166244,Q909777,wikilink,False
+Q118175825,Q205380,p840,True
+Q1190492,Q11249,wikilink,False
+Q1197427,Q217717,wikilink,False
+Q1197427,Q2607610,wikilink,False
+Q119786383,Q160409,wikilink,False
+Q1208409,Q124973,wikilink,False
+Q12101199,Q1191972,wikilink,False
+Q12125310,Q1043326,wikilink,False
+Q12125875,Q581044,wikilink,False
+Q123690368,Q8685,wikilink,False
+Q123742,Q11249,wikilink,False
+Q123742,Q11253,wikilink,False
+Q123742,Q11290,wikilink,False
+Q123742,Q125006,wikilink,False
+Q123742,Q160409,wikilink,False
+Q123742,Q217652,wikilink,False
+Q123742,Q319821,wikilink,False
+Q123742,Q628201,wikilink,False
+Q123742,Q842578,wikilink,False
+Q123742,Q9202,wikilink,False
+Q125843,Q160409,wikilink,False
+Q130248726,Q1511813,wikilink,False
+Q130248726,Q628201,wikilink,False
+Q1305784,Q189074,wikilink,False
+Q131428368,Q1511813,wikilink,False
+Q131428368,Q461572,wikilink,False
+Q1320875,Q866332,wikilink,False
+Q1321370,Q160409,wikilink,False
+Q1324641,Q1145574,p840,True
+Q13255497,Q11259,wikilink,False
+Q13255497,Q11260,p840,True
+Q1334550,Q11253,wikilink,False
+Q1334550,Q125006,wikilink,False
+Q1334550,Q160409,wikilink,False
+Q1334550,Q1859121,wikilink,False
+Q1346729,Q455587,wikilink,False
+Q1354121,Q109711,wikilink,False
+Q1354617,Q5031191,wikilink,False
+Q137584,Q581044,p840,True
+Q137800,Q909777,wikilink,False
+Q137800,Q929403,wikilink,False
+Q1385260,Q455587,wikilink,False
+Q141447,Q109711,wikilink,False
+Q14320,Q219555,p840,True
+Q14320,Q954207,wikilink,False
+Q14513277,Q7634840,wikilink,False
+Q1462822,Q4792130,wikilink,False
+Q1462822,Q54451,wikilink,False
+Q1462822,Q5598121,wikilink,False
+Q1474762,Q160409,wikilink,False
+Q15039835,Q189074,wikilink,False
+Q15039846,Q461572,wikilink,False
+Q15039869,Q4524180,wikilink,False
+Q15039878,Q11277,wikilink,False
+Q15070775,Q160409,wikilink,False
+Q15270572,Q7573714,wikilink,False
+Q1536722,Q840133,wikilink,False
+Q1540260,Q121765,wikilink,False
+Q1542340,Q160236,wikilink,False
+Q154581,WTC_ORIG,wikilink,False
+Q154581,Q125006,wikilink,False
+Q154581,Q909777,wikilink,False
+Q154581,Q9188,wikilink,False
+Q154581,Q941763,wikilink,False
+Q1550266,Q5149905,wikilink,False
+Q15616479,Q954207,wikilink,False
+Q156597,Q11290,wikilink,False
+Q156597,Q160409,wikilink,False
+Q156597,Q9202,wikilink,False
+Q15715647,Q11259,wikilink,False
+Q1576744,Q455587,wikilink,False
+Q15915435,Q62460,wikilink,False
+Q15963780,Q109849,wikilink,False
+Q15963780,Q30172759,wikilink,False
+Q160215,Q9188,wikilink,False
+Q16158661,Q201469,wikilink,False
+Q16158661,Q2322983,wikilink,False
+Q16252530,Q771572,wikilink,False
+Q1660156,Q160409,wikilink,False
+Q16822530,Q11290,wikilink,False
+Q16993300,Q4819193,wikilink,False
+Q17038465,Q1781122,wikilink,False
+Q17062774,Q186125,wikilink,False
+Q17089779,Q3123802,wikilink,False
+Q17113531,Q205380,wikilink,False
+Q17131362,Q1072882,wikilink,False
+Q17131362,Q2555514,wikilink,False
+Q17131362,Q9188,wikilink,False
+Q17131362,Q9202,wikilink,False
+Q17183895,WTC_ORIG,wikilink,False
+Q174555,Q11290,wikilink,False
+Q174555,Q954207,p840,True
+Q17512698,Q160409,wikilink,False
+Q1752968,Q205380,wikilink,False
+Q1752968,Q670623,wikilink,False
+Q1754773,Q1634948,wikilink,False
+Q17639520,Q1086990,wikilink,False
+Q17639520,Q1261362,wikilink,False
+Q17639520,Q205380,wikilink,False
+Q1766681,Q11274,wikilink,False
+Q1766681,Q1636278,wikilink,False
+Q178094,Q628201,wikilink,False
+Q180214,Q581044,p840,True
+Q180403,Q1511813,wikilink,False
+Q18149188,Q1069142,wikilink,False
+Q182212,Q160409,wikilink,False
+Q182218,Q11249,wikilink,False
+Q18406872,Q2724557,p840,True
+Q1847868,Q675214,wikilink,False
+Q18786606,Q429687,wikilink,False
+Q18844656,Q125006,wikilink,False
+Q188474,Q11290,wikilink,False
+Q188474,Q954207,p840,True
+Q1892163,Q2894927,wikilink,False
+Q1916959,Q5123248,p840,True
+Q19310362,WTC_NEW,wikilink,False
+Q19363691,Q858689,wikilink,False
+Q194696,Q7761492,wikilink,False
+Q19842746,Q11274,wikilink,False
+Q19842746,Q9202,wikilink,False
+Q19864298,Q11259,wikilink,False
+Q19864298,Q8685,wikilink,False
+Q19865410,Q2178916,wikilink,False
+Q19880793,Q1511813,wikilink,False
+Q19955874,Q10583424,wikilink,False
+Q19955874,Q200959,wikilink,False
+Q203560,Q109739,wikilink,False
+Q205028,Q1058775,p840,True
+Q205028,Q745296,wikilink,False
+Q20649537,Q160409,wikilink,False
+Q21062112,Q319654,wikilink,False
+Q212689,Q11259,p840,True
+Q212689,Q11290,wikilink,False
+Q212689,Q223000,wikilink,False
+Q212689,Q909592,p840,True
+Q21451640,Q785788,wikilink,False
+Q21581258,Q14707174,wikilink,False
+Q21581258,Q189074,wikilink,False
+Q21789616,Q11259,wikilink,False
+Q21789616,Q160409,wikilink,False
+Q218458,Q125821,wikilink,False
+Q218458,WTC_NEW,wikilink,False
+Q221113,Q11277,wikilink,False
+Q221113,Q1465377,wikilink,False
+Q221113,Q628201,wikilink,False
+Q22252061,Q7332840,wikilink,False
+Q22350719,Q2288728,wikilink,False
+Q22350752,Q120119,wikilink,False
+Q224130,Q125006,wikilink,False
+Q224187,Q109858,wikilink,False
+Q224187,Q205380,wikilink,False
+Q22688412,Q160236,wikilink,False
+Q22688412,Q868772,wikilink,False
+Q228964,Q11290,wikilink,False
+Q22977777,Q160409,wikilink,False
+Q2300440,Q1511813,wikilink,False
+Q23010088,Q1048582,wikilink,False
+Q23010088,Q628201,wikilink,False
+Q2340655,Q13511772,wikilink,False
+Q2340655,Q205380,wikilink,False
+Q2341849,Q160409,wikilink,False
+Q2341849,Q3378613,wikilink,False
+Q2341849,Q7452367,wikilink,False
+Q2341849,Q902461,wikilink,False
+Q2368575,Q2892166,wikilink,False
+Q23755497,Q188740,wikilink,False
+Q23755497,Q639791,wikilink,False
+Q2392216,Q189074,wikilink,False
+Q24259920,Q5046569,wikilink,False
+Q244247,Q160409,wikilink,False
+Q244247,Q954207,wikilink,False
+Q244333,Q160236,wikilink,False
+Q244333,Q9188,wikilink,False
+Q2529689,Q189074,wikilink,False
+Q2546364,Q840133,wikilink,False
+Q2550707,Q205380,wikilink,False
+Q2557556,Q1781122,wikilink,False
+Q2557556,Q461572,wikilink,False
+Q25627545,Q160236,wikilink,False
+Q2601332,Q632682,wikilink,False
+Q267866,Q160409,wikilink,False
+Q2681286,Q319821,wikilink,False
+Q269331,Q189074,wikilink,False
+Q270351,Q1857997,p840,True
+Q270351,Q189074,p840,True
+Q27480769,Q11253,wikilink,False
+Q27480769,Q5453598,wikilink,False
+Q275120,Q11259,wikilink,False
+Q27566067,Q11290,wikilink,False
+Q27907394,Q160409,wikilink,False
+Q27907394,Q189074,wikilink,False
+Q27957927,Q2288728,wikilink,False
+Q28466244,Q628201,wikilink,False
+Q28536668,Q11253,wikilink,False
+Q28797346,Q840133,wikilink,False
+Q2931018,Q1022965,wikilink,False
+Q2935739,Q1511813,wikilink,False
+Q2935739,Q5593640,wikilink,False
+Q2941237,Q160409,wikilink,False
+Q2941237,Q866332,wikilink,False
+Q3053255,Q121765,wikilink,False
+Q30638256,Q2288728,wikilink,False
+Q308681,Q11297,wikilink,False
+Q308681,Q915813,wikilink,False
+Q309366,Q866896,wikilink,False
+Q309366,Q952270,wikilink,False
+Q3178485,Q2911280,wikilink,False
+Q318766,Q8685,wikilink,False
+Q327713,Q1056326,wikilink,False
+Q327713,Q11274,p840,True
+Q327713,Q628201,p840,True
+Q3341412,Q160409,wikilink,False
+Q3341412,Q202175,wikilink,False
+Q335508,Q11290,wikilink,False
+Q335508,Q3417784,wikilink,False
+Q335508,Q866332,wikilink,False
+Q3381943,Q109968,wikilink,False
+Q3389472,Q125006,wikilink,False
+Q3389472,Q9188,wikilink,False
+Q342876,Q205380,wikilink,False
+Q3549199,Q125006,wikilink,False
+Q3554374,Q11259,wikilink,False
+Q3569395,Q202175,wikilink,False
+Q36491820,Q1049632,wikilink,False
+Q37325899,Q1781122,wikilink,False
+Q3788447,Q2270906,wikilink,False
+Q380848,WTC_NEW,wikilink,False
+Q387601,Q160409,wikilink,False
+Q387601,Q1810563,wikilink,False
+Q387601,Q217717,p840,True
+Q3877879,Q160409,wikilink,False
+Q3991647,Q766014,wikilink,False
+Q4154885,Q11260,wikilink,False
+Q4254026,Q11259,wikilink,False
+Q427091,Q160409,wikilink,False
+Q4277569,Q1934308,wikilink,False
+Q428551,Q8685,wikilink,False
+Q4353258,Q160409,wikilink,False
+Q4356154,Q160409,wikilink,False
+Q454398,Q160409,wikilink,False
+Q454398,Q816268,wikilink,False
+Q4544899,Q1069129,wikilink,False
+Q458802,Q954207,wikilink,False
+Q4633009,Q11290,p840,True
+Q4633009,Q8685,wikilink,False
+Q464964,Q11297,wikilink,False
+Q465910,Q11259,wikilink,False
+Q466611,Q189074,wikilink,False
+Q472313,Q8685,wikilink,False
+Q4768146,Q1069687,wikilink,False
+Q477865,Q11274,wikilink,False
+Q477865,Q13689,wikilink,False
+Q477865,Q866332,wikilink,False
+Q48313895,Q4822403,wikilink,False
+Q484442,Q125157,wikilink,False
+Q484442,Q641980,wikilink,False
+Q48672402,Q160236,wikilink,False
+Q48673898,Q1130938,wikilink,False
+Q48673898,Q219555,wikilink,False
+Q487181,Q628201,p840,True
+Q487181,Q915813,wikilink,False
+Q490464,Q11259,wikilink,False
+Q490464,Q217652,wikilink,False
+Q4905665,Q7600483,wikilink,False
+Q492089,Q110000,wikilink,False
+Q492089,Q680614,wikilink,False
+Q494048,Q8685,wikilink,False
+Q4974754,Q2354222,wikilink,False
+Q499633,Q219555,wikilink,False
+Q499851,Q5061605,wikilink,False
+Q499851,Q904023,wikilink,False
+Q50143448,Q866332,wikilink,False
+Q50325956,Q189074,p840,True
+Q5104228,Q1320403,wikilink,False
+Q52151283,Q766014,wikilink,False
+Q52951815,Q11259,p840,True
+Q52951815,Q11290,p840,True
+Q52951815,Q219555,wikilink,False
+Q52951815,Q785788,wikilink,False
+Q5429259,Q771572,wikilink,False
+Q5466990,Q1191972,wikilink,False
+Q5478692,Q1370292,wikilink,False
+Q5478692,Q766014,wikilink,False
+Q5478692,Q866332,wikilink,False
+Q55287239,Q11290,wikilink,False
+Q55633484,Q909592,wikilink,False
+Q55633484,Q96406036,wikilink,False
+Q55642298,Q840133,p840,True
+Q56312570,Q4638574,wikilink,False
+Q565623,Q1339602,wikilink,False
+Q572437,Q2646503,wikilink,False
+Q58411015,Q125050,wikilink,False
+Q593726,Q753529,wikilink,False
+Q59572,Q125821,wikilink,False
+Q59572,Q3739789,wikilink,False
+Q602600,Q11259,wikilink,False
+Q603857,WTC_ORIG,wikilink,False
+Q603857,Q2892339,wikilink,False
+Q6058003,Q8685,wikilink,False
+Q610471,Q915813,wikilink,False
+Q61883088,Q21712009,wikilink,False
+Q629596,Q11290,p840,True
+Q629596,Q7170180,wikilink,False
+Q63250124,Q455587,wikilink,False
+Q63250124,Q7401755,wikilink,False
+Q632680,WTC_ORIG,wikilink,False
+Q632680,Q3500024,wikilink,False
+Q63643994,Q1138030,wikilink,False
+Q63643994,Q1139990,p840,True
+Q63643994,Q429687,wikilink,False
+Q63643994,Q581044,wikilink,False
+Q63698573,Q1370292,p840,True
+Q64069446,Q186125,wikilink,False
+Q64338076,Q1048582,wikilink,False
+Q647546,Q125673,wikilink,False
+Q647546,Q6728094,wikilink,False
+Q6494300,Q628201,wikilink,False
+Q651196,Q125006,wikilink,False
+Q65921361,Q160409,wikilink,False
+Q669628,Q753437,wikilink,False
+Q669628,Q9188,wikilink,False
+Q673627,Q201469,p840,True
+Q681092,Q160409,wikilink,False
+Q682549,Q1058899,wikilink,False
+Q682549,Q160409,wikilink,False
+Q682549,Q4022491,wikilink,False
+Q683734,Q4131558,wikilink,False
+Q683734,Q895431,wikilink,False
+Q68934496,Q9202,p840,True
+Q6929072,Q1139579,wikilink,False
+Q695297,Q160409,wikilink,False
+Q695297,Q909592,wikilink,False
+Q703931,Q1370292,wikilink,False
+Q703931,Q2790405,wikilink,False
+Q708306,Q219555,wikilink,False
+Q708306,Q9202,wikilink,False
+Q7111179,Q2354222,wikilink,False
+Q719823,Q4380603,wikilink,False
+Q719823,Q628201,wikilink,False
+Q7304316,Q1781122,wikilink,False
+Q741042,Q429687,wikilink,False
+Q75034904,Q189074,p840,True
+Q751805,Q840133,wikilink,False
+Q752313,Q8685,p840,True
+Q7563712,Q319654,wikilink,False
+Q757250,Q11259,wikilink,False
+Q761548,Q1191048,wikilink,False
+Q7713813,Q125006,wikilink,False
+Q7730284,Q125050,wikilink,False
+Q773998,Q10583424,wikilink,False
+Q778979,Q160409,wikilink,False
+Q786038,Q915813,wikilink,False
+Q786038,Q97354861,wikilink,False
+Q797938,WTC_NEW,wikilink,False
+Q797938,Q189074,wikilink,False
+Q804002,Q753529,wikilink,False
+Q816772,Q205380,p840,True
+Q826815,Q186125,wikilink,False
+Q828547,WTC_ORIG,wikilink,False
+Q828547,Q11253,wikilink,False
+Q828547,WTC_NEW,p840,True
+Q849140,Q606796,wikilink,False
+Q860479,Q2662015,wikilink,False
+Q866048,Q840381,wikilink,False
+Q869719,Q1123997,wikilink,False
+Q869719,Q125050,wikilink,False
+Q869719,Q2070847,wikilink,False
+Q869719,Q2224706,wikilink,False
+Q869719,Q2614974,wikilink,False
+Q869719,Q2615127,wikilink,False
+Q892735,Q1066676,wikilink,False
+Q892735,Q745296,wikilink,False
+Q909445,Q14707458,wikilink,False
+Q916221,Q186125,wikilink,False
+Q918769,WTC_ORIG,wikilink,False
+Q918769,Q160409,wikilink,False
+Q936808,Q125006,wikilink,False
+Q939163,Q240711,wikilink,False
+Q949879,Q160409,wikilink,False
+Q949879,Q9188,wikilink,False
+Q954703,Q1043326,wikilink,False
+Q958417,Q11253,wikilink,False
+Q95856810,Q1145574,p840,True
+Q96965188,Q2911280,wikilink,False
+Q970089,Q461572,wikilink,False
+Q971468,Q1123997,wikilink,False
+Q971468,Q564516,wikilink,False
+</script>
+<script type="text/csv" id="csv-coords">
+place_qid,lat,lng,source,note
+Q8685,40.64,-73.78,wikidata P625,
+Q9188,40.748333333,-73.985555555,wikidata P625,
+Q9202,40.689209166,-74.044425277,wikidata P625,
+Q11249,40.754722222,-73.984166666,wikidata P625,
+Q11253,40.7075,-74.011944444,wikidata P625,
+Q11259,40.7575,-73.985833333,wikidata P625,
+Q11260,40.770139,-73.982069,wikidata P625,
+Q11274,40.751430555,-73.975719444,wikidata P625,
+Q11277,40.758611111,-73.979194444,wikidata P625,
+Q11290,40.752778,-73.977222,wikidata P625,
+Q11297,40.749629166,-73.96739,wikidata P625,
+Q13689,40.703611111,-74.016111111,wikidata P625,
+Q54451,40.750638,-73.993899,wikidata P625,
+Q62460,40.600919444,-73.756972222,wikidata P625,
+Q109711,40.7786,-73.9584,wikidata P625,
+Q109739,40.773225,-73.960213888,wikidata P625,
+Q109849,40.7775,-73.961388888,wikidata P625,
+Q109858,40.774078,-73.965863,wikidata P625,
+Q109968,40.768055555,-73.981944444,wikidata P625,
+Q110000,40.742222222,-73.988055555,wikidata P625,
+Q120119,40.7906568,-73.8809692,wikidata P625,
+Q121765,40.766944444,-73.921388888,wikidata P625,
+Q124973,40.728957,-73.971848,wikidata P625,
+Q125006,40.705666666,-73.996333333,wikidata P625,
+Q125050,40.707222222,-73.990833333,wikidata P625,
+Q125157,40.756944444,-73.954722222,wikidata P625,
+Q125673,40.606388888,-74.045555555,wikidata P625,
+Q125821,40.851666666,-73.9525,wikidata P625,
+Q160236,40.779444444,-73.963333333,wikidata P625,
+Q160409,40.7825,-73.966111111,wikidata P625,
+Q186125,40.750501,-73.993453,wikidata P625,
+Q188740,40.761444444,-73.977611111,wikidata P625,
+Q189074,40.809033333,-73.948372222,wikidata P625,
+Q200959,40.765,-73.98,wikidata P625,
+Q201469,40.783055555,-73.958888888,wikidata P625,
+Q202175,40.699444444,-74.039722222,wikidata P625,
+Q205380,40.733611111,-74.002777777,wikidata P625,
+Q217652,40.7124,-74.00822,wikidata P625,
+Q217717,40.780833333,-73.974444444,wikidata P625,
+Q219555,40.753333,-73.982222,manual (NYPL Main Branch),"Manual update: coordinates set to the New York Public Library Main Branch (Stephen A. Schwarzman Building, Fifth Ave & 42nd St) instead of the generic system/City Hall coordinates."
+Q223000,40.7061,-74.0033,wikidata P625,
+Q239043,40.65241,-73.99024,wikidata P625,
+Q240711,40.744444444,-73.996944444,wikidata P625,
+Q319654,40.775,-73.875,wikidata P625,
+Q319821,40.69,-74.045,wikidata P625,
+Q429687,40.787,-73.9754,wikidata P625,
+Q455587,40.769166666,-73.965555555,wikidata P625,
+Q461572,40.724166666,-74.001111111,wikidata P625,
+Q564516,40.7618,-73.9649,wikidata P625,
+Q581044,40.7725,-73.983888888,wikidata P625,
+Q606796,40.739166666,-73.9525,wikidata P625,
+Q619124,40.809932,-73.950113,wikidata P625,
+Q628201,40.575,-73.9825,wikidata P625,
+Q632682,40.671206,-73.963631,wikidata P625,
+Q639791,40.7396,-74.0089,wikidata P625,
+Q641980,40.757361111,-73.954111111,wikidata P625,
+Q670623,40.736,-74.001611111,wikidata P625,
+Q675214,40.826944444,-73.928055555,wikidata P625,
+Q680614,40.75897222,-73.97938889,wikidata P625,
+Q745296,40.743746,-73.84479,wikidata P625,
+Q753437,40.759722,-73.979167,wikidata P625,
+Q753529,40.829569,-73.926392,wikidata P625,
+Q766014,40.7183,-74.0078,wikidata P625,
+Q771572,40.7,-73.95,wikidata P625,
+Q785788,40.719894444,-73.994127777,wikidata P625,
+Q816268,40.7794,-73.9691,wikidata P625,
+Q829806,40.776666666,-73.976388888,wikidata P625,
+Q840133,40.764166666,-73.992222222,wikidata P625,
+Q840381,40.640416666,-73.962083333,wikidata P625,
+Q842578,40.768888888,-73.983055555,wikidata P625,
+Q858689,40.7072,-74.0103,wikidata P625,
+Q866332,40.714722222,-73.997222222,wikidata P625,
+Q866896,40.70801,-74.01221,wikidata P625,
+Q868772,40.7625,-73.974166666,wikidata P625,
+Q895431,40.7206,-73.9939,wikidata P625,
+Q902461,40.771944444,-73.975,wikidata P625,
+Q904023,40.7452,-73.9457,wikidata P625,
+Q909592,40.730833333,-73.997777777,wikidata P625,
+Q909777,40.7626016,-73.9493046,wikidata P625,
+Q915813,40.5776,-73.9616,wikidata P625,
+Q929403,40.692778,-73.990278,wikidata P625,
+Q941763,40.723611111,-73.995277777,wikidata P625,
+Q952270,40.764611111,-73.999611111,wikidata P625,
+Q954207,40.767777777,-73.971666666,wikidata P625,
+Q1022965,40.725277777,-73.991944444,wikidata P625,
+Q1043326,40.7275,-73.98583333,wikidata P625,
+Q1048582,40.70141,-74.01319,wikidata P625,
+Q1049632,40.66143,-73.97035,wikidata P625,
+Q1056326,40.755555555,-73.848055555,wikidata P625,
+Q1058775,40.76583,-73.833084,wikidata P625,
+Q1058899,40.665772222,-73.964361111,wikidata P625,
+Q1066676,40.764527777,-73.974444444,wikidata P625,
+Q1069129,40.746388888,-74.001388888,wikidata P625,
+Q1069142,40.74722222,-74.00972222,wikidata P625,
+Q1069687,40.798611111,-73.941666666,wikidata P625,
+Q1072882,40.756986,-73.845783,wikidata P625,
+Q1086990,40.733333333,-74.005,wikidata P625,
+Q1123997,40.756666666,-73.973888888,wikidata P625,
+Q1130938,40.760166991,-73.98740943,wikidata P625,
+Q1138030,40.864863,-73.931727,wikidata P625,
+Q1139579,40.76444,-73.97361,wikidata P625,
+Q1139990,40.7728,-73.9878,wikidata P625,
+Q1145574,40.751389,-73.886944,wikidata P625,
+Q1191048,40.7358,-74.0036,wikidata P625,
+Q1191972,40.737778,-73.986111,wikidata P625,
+Q1261362,40.733833333,-74.002166666,wikidata P625,
+Q1320403,40.6898,-73.8077,wikidata P625,
+Q1339602,40.804,-73.97,wikidata P625,
+Q1370292,40.841666666,-73.9375,wikidata P625,
+Q1465377,40.574027777,-73.979138888,wikidata P625,
+Q1511813,40.717222,-73.989722,wikidata P625,
+Q1634948,40.755833,-73.984722,wikidata P625,
+Q1636278,40.8725,-73.925,wikidata P625,
+Q1781122,40.6765,-74.0114,wikidata P625,
+Q1810563,40.782,-73.9718,wikidata P625,
+Q1857997,40.816111111,-73.956111111,wikidata P625,
+Q1859121,40.704583333,-74.009722222,wikidata P625,
+Q1934308,40.7202,-73.997,wikidata P625,
+Q2070847,40.7736,-73.9599,wikidata P625,
+Q2178916,40.605278,-74.054722,wikidata P625,
+Q2224706,40.746388888,-73.981944444,wikidata P625,
+Q2270906,40.645555555,-74.011944444,wikidata P625,
+Q2288728,40.694166666,-73.918611111,wikidata P625,
+Q2322983,40.761388888,-73.974722222,wikidata P625,
+Q2354222,40.663055555,-73.944722222,wikidata P625,
+Q2555514,40.754722222,-73.845555555,wikidata P625,
+Q2607610,40.672404,-73.977063,wikidata P625,
+Q2614974,40.5773,-73.9811,wikidata P625,
+Q2615127,40.5762,-73.9758,wikidata P625,
+Q2646503,40.8545447,-73.7704102,wikidata P625,
+Q2662015,40.756588888,-73.986261111,wikidata P625,
+Q2724557,40.7303,-74.0025,wikidata P625,
+Q2790405,40.7142,-74.0015,wikidata P625,
+Q2892166,40.631388888,-74.027777777,wikidata P625,
+Q2892339,40.768333333,-73.776944444,wikidata P625,
+Q2894927,40.7393,-73.9753,wikidata P625,
+Q2911280,40.6335,-73.9929,wikidata P625,
+Q3123802,40.769166666,-73.983055555,wikidata P625,
+Q3378613,40.774444444,-73.963055555,wikidata P625,
+Q3417784,40.759,-73.979,wikidata P625,
+Q3500024,40.73327,-73.9909,wikidata P625,
+Q3522417,40.7763,-73.9712,wikidata P625,
+Q3739789,40.850278,-73.946944,wikidata P625,
+Q4022491,40.7723,-73.9778,wikidata P625,
+Q4380603,40.5733,-73.9788,wikidata P625,
+Q4524180,40.582,-73.942,wikidata P625,
+Q4638574,40.7586,-73.9832,wikidata P625,
+Q4792130,40.7212,-73.9883,wikidata P625,
+Q4819193,40.730194444,-74.000555555,wikidata P625,
+Q4822403,40.6425,-74.093333333,wikidata P625,
+Q5031191,40.643666666,-73.900666666,wikidata P625,
+Q5046569,40.68,-73.994444444,wikidata P625,
+Q5061605,40.7699,-73.9753,wikidata P625,
+Q5123248,40.847219444,-73.786111111,wikidata P625,
+Q5149905,40.809,-73.9631,wikidata P625,
+Q5453598,40.7345492,-73.995219,wikidata P625,
+Q5593640,40.7398,-73.985,wikidata P625,
+Q5598121,40.7337,-73.9993,wikidata P625,
+Q5645778,40.752908,-73.994189,wikidata P625,
+Q6728094,40.7525,-73.9127,wikidata P625,
+Q6841642,40.717355555,-73.874172222,wikidata P625,
+Q7148213,40.79717,-73.93494,wikidata P625,
+Q7170180,40.7517,-73.9775,wikidata P625,
+Q7332840,40.704722222,-73.901944444,wikidata P625,
+Q7401755,40.7615,-73.9856,wikidata P625,
+Q7452367,40.7787,-73.9843,wikidata P625,
+Q7573714,40.753,-73.9721,wikidata P625,
+Q7600483,40.626666666,-74.077777777,wikidata P625,
+Q7634840,40.759166666,-73.985833333,wikidata P625,
+Q7761492,40.754722,-73.9775,wikidata P625,
+Q10583424,40.772777777,-73.984166666,wikidata P625,
+Q13511772,40.7297,-74.0005,wikidata P625,
+Q14707174,40.7506,-73.9939,wikidata P625,
+Q14707458,40.74068,-74.00781,wikidata P625,
+Q21712009,40.7196,-74.0066,wikidata P625,
+Q30172759,40.761666666,-73.970277777,wikidata P625,
+Q96406036,40.759444444,-73.986944444,wikidata P625,
+Q97354861,40.7005,-73.816,wikidata P625,
+Q4131558,40.7289,-73.9846,manual (earlier map),
+</script>
+
+<script>
+const VIEW = !!window.VIEW_DATA;
+const SOURCE = VIEW ? '' : '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+// ======================= DATA =======================
+const NYS_BOUNDS = [[-79.76, 40.50], [-71.85, 45.02]];
+const NYC_BOUNDS = [[-74.26, 40.49], [-73.70, 40.92]];
+const OUT = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] };
+const SHARE_M = 60;   // locations closer than this (meters) are treated as the same place
+
+// Data: built from the CSV blocks above (films.csv, places.csv, links.csv, place_coords.csv).
+// Places are ordered by number of films; films newest first.
+const BOROUGH = { Q11299: 'Manhattan', Q18419: 'Brooklyn', Q18424: 'Queens', Q18426: 'The Bronx', Q18432: 'Staten Island' };
+// Emoji and colour by genre: the first genre in this list that the film has; otherwise 🎬
+const GENRE_LOOK = [
+  ['Christmas', '🎄', '#c0392b'], ['superhero', '🦸', '#d35400'], ['heist', '💰', '#117864'], ['disaster', '🌪️', '#566573'],
+  ['horror', '👻', '#6c3483'], ['science fiction', '🚀', '#2471a3'], ['musical', '🎵', '#d4ac0d'], ["children's", '🧸', '#e67e22'],
+  ['family', '🧸', '#e67e22'], ['biographical', '📜', '#7e5109'], ['historical', '🏛️', '#7e5109'], ['romantic comedy', '💕', '#d9668f'],
+  ['romance', '💕', '#d9668f'], ['crime', '🕵️', '#34495e'], ['action', '💥', '#cb4335'], ['comedy', '😂', '#ca6f1e'], ['drama', '🎭', '#5b6c8f'],
+];
+function buildData() {
+  const csv = id => parseCSV(document.getElementById(id).textContent);
+  const json = t => { try { return JSON.parse(t); } catch (e) { return []; } };
+  const num = v => v === '' || v == null ? null : +v;
+  const coords = new Map(csv('csv-coords').map(r => [r.place_qid, r]));
+  const links = csv('csv-links');
+  // places with a coordinate; same name within SHARE_M → one place (Penn Station has two Wikidata items);
+  // any name at the same point (under 1 m) → one place (NYPL and its Main Branch)
+  const list = [], alias = new Map();
+  csv('csv-places').forEach(r => {
+    const c = coords.get(r.place_qid); if (!c) return;
+    const p = { id: r.place_qid, name: r.label, hood: json(r.borough_qids).map(q => BOROUGH[q]).filter(Boolean).join(' · '),
+      lat: +c.lat, lng: +c.lng, fact: '', level: r.level, qids: [r.place_qid], ...(c.note ? { warn: c.note } : {}) };
+    const same = list.find(q => (q.name === p.name && distM(q, p) < SHARE_M) || distM(q, p) < 1);
+    if (same) { same.qids.push(p.id); alias.set(p.id, same.id); } else { list.push(p); alias.set(p.id, p.id); }
+  });
+  const byText = (x, y) => (x > y) - (x < y);
+  const nFilms = id => new Set(links.filter(l => alias.get(l.place_qid) === id).map(l => l.film_qid)).size;
+  list.sort((a, b) => nFilms(b.id) - nFilms(a.id) || byText(a.name, b.name));
+  const films = csv('csv-films').map(r => {
+    const genres = json(r.genres), look = GENRE_LOOK.find(([g]) => genres.includes(g)) || ['', '🎬', '#5d6d7e'];
+    const scenes = [];
+    links.filter(l => l.film_qid === r.film_qid && alias.has(l.place_qid)).forEach(l => {
+      const pid = alias.get(l.place_qid); if (!scenes.some(s => s.place === pid)) scenes.push({ place: pid, note: '', method: l.method });
+    });
+    return { id: r.film_qid, title: r.title_clean, year: num(r.year), genre: genres.slice(0, 3).map(g => g.charAt(0).toUpperCase() + g.slice(1)).join(' · '),
+      genres, emoji: look[1], color: look[2], fact: '', budget: num(r.budget_usd), box: num(r.box_office_usd), wiki: r.wiki_title, scenes };
+  }).sort((a, b) => (b.year || 0) - (a.year || 0) || byText(a.title, b.title));
+  return { places: list, movies: films };
+}
+const DATA = buildData();
+let places = DATA.places;
+let movies = DATA.movies;
+
+const $ = id => document.getElementById(id);
+let map, outW, outH, cssW, cssH;
+let mode = 'edit';              // 'cover' | 'edit' (explore) | 'play'
+let view = { type: 'all', tab: 'places' };   // explore view
+let panelTab = 'places', openId = null;      // editor panel
+let hoverPid = null, hitUnits = [];
+let runId = 0, pick = null;                  // pick = place id waiting for a map click
+const S = { title: 0, ending: 0, finale: 0, cur: -1 };
+let fades = {};
+
+// ======================= DATA HELPERS =======================
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function hexA(hex, a) { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+const uid = p => p + Math.random().toString(36).slice(2, 8);
+// lookups are indexed (rebuilt each frame and on every re-render, so edits show up immediately)
+let IDX = null, PIDX = null, MIDX = null;
+function idx() {
+  if (IDX) return;
+  IDX = new Map(); PIDX = new Map(places.map(p => [p.id, p])); MIDX = new Map(movies.map(m => [m.id, m]));
+  movies.forEach(m => m.scenes.forEach(s => { let a = IDX.get(s.place); if (!a) IDX.set(s.place, a = []); if (!a.some(o => o.m === m)) a.push({ m, note: s.note, method: s.method }); }));
+}
+const placeById = id => { idx(); return PIDX.get(id); };
+const movieById = id => { idx(); return MIDX.get(id); };
+function moviesAt(pid) { idx(); return IDX.get(pid) || []; }   // [{m, note, method}] newest first
+function sceneLocs(m) {         // the movie's places, in route order
+  return m.scenes.map(s => { const p = placeById(s.place); return p ? { pid: p.id, name: p.name, hood: p.hood, note: s.note, method: s.method, lat: p.lat, lng: p.lng } : null; }).filter(Boolean);
+}
+let TOUR = { places: [], movies: [] };
+function othersAt(m, pid, earlierOnly) {
+  const order = TOUR.movies, mi = order.indexOf(m);
+  return moviesAt(pid).map(o => o.m).filter(o => o !== m && (!earlierOnly || (order.indexOf(o) > -1 && order.indexOf(o) < mi)));
+}
+const fmtMoney = v => v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)}M` : `$${Math.round(v).toLocaleString()}`;
+const wikiLink = m => m.wiki ? `https://en.wikipedia.org/wiki/${encodeURIComponent(String(m.wiki).replace(/ /g, '_'))}` : '';
+const qidLink = q => `https://www.wikidata.org/wiki/${q}`;
+const methodChip = mt => mt === 'p840' ? '<span class="chip ok" title="Wikidata lists this place as the film\'s narrative location (P840)">Narrative location</span>'
+  : mt === 'wikilink' ? '<span class="chip" title="Found through a link in the film\'s Wikipedia article">Wikipedia link</span>' : '';
+function distM(a, b) { const dy = (a.lat - b.lat) * 111320, dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dx, dy); }
+function shortTitle(t) { const s = String(t).split(/[:(…]/)[0].trim() || String(t); return s.length > 22 ? s.slice(0, 21) + '…' : s; }
+function alsoText(others) { return others.length > 2 ? `also in ${others.length} other films` : 'also in ' + others.map(o => `${o.emoji} ${shortTitle(o.title)}`).join(', '); }
+function emojiStack(pid) { const ms = moviesAt(pid); if (!ms.length) return '📍'; return ms.length > 3 ? ms.slice(0, 2).map(o => o.m.emoji).join('') + ' +' + (ms.length - 2) : ms.map(o => o.m.emoji).join(''); }
+function mapsLink(l) { return `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`; }
+function parseCoords(s) {
+  const wkt = String(s).match(/Point\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s*\)/i);   // Wikidata: Point(lng lat)
+  if (wkt) return [+parseFloat(wkt[2]).toFixed(6), +parseFloat(wkt[1]).toFixed(6)];
+  const n = String(s).match(/-?\d+(?:\.\d+)?/g);
+  if (!n || n.length < 2) return null;
+  const lat = parseFloat(n[0]), lng = parseFloat(n[1]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [+lat.toFixed(6), +lng.toFixed(6)] : null;
+}
+function routeOrder(list) {      // nearest-neighbour route starting from the southernmost place
+  if (list.length < 3) return list;
+  const left = list.slice().sort((a, b) => a.lat - b.lat), out = [left.shift()];
+  while (left.length) { const last = out[out.length - 1]; let bi = 0, bd = Infinity; left.forEach((p, i) => { const d = distM(last, p); if (d < bd) { bd = d; bi = i; } }); out.push(left.splice(bi, 1)[0]); }
+  return out;
+}
+function tourPlaces() {          // ranked by number of films, then visited in route order
+  const f = $('tourFilter').value;
+  const r = places.filter(p => moviesAt(p.id).length).sort((a, b) => moviesAt(b.id).length - moviesAt(a.id).length);
+  const list = f === 'top10' ? r.slice(0, 10) : f === 'top20' ? r.slice(0, 20) : f === 'shared' ? r.filter(p => moviesAt(p.id).length > 1) : r;
+  return routeOrder(list);
+}
+function tourMovies() {          // ranked by box office (films without a figure go last)
+  const f = $('tourFilter').value;
+  const r = movies.filter(m => sceneLocs(m).length).sort((a, b) => (b.box || 0) - (a.box || 0) || sceneLocs(b).length - sceneLocs(a).length);
+  return f === 'top10' ? r.slice(0, 10) : f === 'top20' ? r.slice(0, 20) : f === 'shared' ? r.filter(m => m.scenes.some(s => moviesAt(s.place).length > 1)) : r;
+}
+
+// ======================= EDITOR PANEL =======================
+function renderPanel() {
+  if (VIEW) return;
+  IDX = null;
+  $('tabPlaces').textContent = `Places (${places.length})`;
+  $('tabMovies').textContent = `Films (${movies.length})`;
+  $('tabPlaces').classList.toggle('on', panelTab === 'places');
+  $('tabMovies').classList.toggle('on', panelTab === 'movies');
+  $('btnAdd').textContent = panelTab === 'places' ? '+ Add place' : '+ Add film';
+  const box = $('list'); box.innerHTML = '';
+  const q = ($('panelSearch').value || '').trim().toLowerCase();
+  if (panelTab === 'places') places.forEach((p, i) => { if (!q || p.name.toLowerCase().includes(q) || p.id === openId) box.appendChild(placeItem(p, i)); });
+  else movies.forEach((m, i) => { if (!q || m.title.toLowerCase().includes(q) || m.id === openId) box.appendChild(movieItem(m, i)); });
+  const sel = box.querySelector('.item.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' });
+  updateDuration();
+}
+function placeItem(p, i) {
+  const el = document.createElement('div');
+  const used = moviesAt(p.id);
+  el.className = 'item' + (openId === p.id ? ' sel' : '') + (pick === p.id ? ' picking' : '');
+  el.innerHTML = `
+    <div class="ihead"><div class="em">${esc(emojiStack(p.id))}</div>
+      <div class="t"><b>${esc(p.name)}</b><span>${esc(p.hood || '—')} · ${used.length} film${used.length === 1 ? '' : 's'}</span></div></div>
+    <div class="ibody">
+      <div class="row"><div><label>Place name</label><input type="text" data-k="name" value="${esc(p.name)}"></div>
+        <div><label>Neighborhood</label><input type="text" data-k="hood" value="${esc(p.hood)}"></div></div>
+      <label>Coordinates (paste "lat, lng" from Google Maps)</label>
+      <input type="text" class="co" value="${p.lat}, ${p.lng}">
+      <div class="btns"><button class="sm pk">📍 Pick on map</button><a class="sm chk" target="_blank" rel="noopener" href="${mapsLink(p)}">🔎 Check</a></div>
+      ${p.warn ? `<div class="hint" style="color:#ffb266">⚠ ${esc(p.warn)}</div>` : ''}
+      <div class="hint">${esc(p.level === 'neighborhood' ? 'Neighborhood' : 'Site')}${(p.qids || []).length ? ' · Wikidata ' + p.qids.map(q => `<a href="${qidLink(q)}" target="_blank" rel="noopener" style="color:#ffd36a">${q}</a>`).join(', ') : ''}</div>
+      <label>Fun fact about this place</label><textarea data-k="fact">${esc(p.fact)}</textarea>
+      <div class="usedby">${used.length ? 'Appears in: ' + used.map(o => `<a data-m="${o.m.id}">${esc(o.m.emoji + ' ' + o.m.title)}</a>`).join(', ') : 'Not used by any film yet. Add it to a film in the Films tab.'}</div>
+      <div class="btns"><button class="sm up">↑ Move</button><button class="sm down">↓ Move</button><button class="sm x del">Delete place</button></div>
+    </div>`;
+  el.querySelector('.ihead').onclick = () => setView(openId === p.id ? { type: 'all', tab: 'places' } : { type: 'place', pid: p.id });
+  el.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => {
+    p[inp.dataset.k] = inp.value;
+    el.querySelector('.ihead b').textContent = p.name;
+    renderExplore();
+  });
+  el.querySelector('.co').oninput = e => {
+    const c = parseCoords(e.target.value);
+    e.target.style.borderColor = c ? '' : '#c0392b';
+    if (c) { p.lat = c[0]; p.lng = c[1]; el.querySelector('.chk').href = mapsLink(p); }
+  };
+  el.querySelector('.pk').onclick = () => setPick(pick === p.id ? null : p.id);
+  el.querySelectorAll('[data-m]').forEach(a => a.onclick = () => setView({ type: 'movie', mid: a.dataset.m, from: p.id }));
+  el.querySelector('.up').onclick = () => { if (i > 0) { [places[i - 1], places[i]] = [places[i], places[i - 1]]; renderPanel(); } };
+  el.querySelector('.down').onclick = () => { if (i < places.length - 1) { [places[i + 1], places[i]] = [places[i], places[i + 1]]; renderPanel(); } };
+  const del = el.querySelector('.del');
+  del.onclick = () => {
+    if (used.length && !del.dataset.armed) { del.dataset.armed = 1; del.textContent = `Also removes it from ${used.length} movie${used.length === 1 ? '' : 's'} — click again`; return; }
+    places.splice(i, 1); movies.forEach(m => m.scenes = m.scenes.filter(s => s.place !== p.id));
+    setView({ type: 'all', tab: 'places' });
+  };
+  return el;
+}
+function movieItem(m, i) {
+  const el = document.createElement('div');
+  el.className = 'item' + (openId === m.id ? ' sel' : '');
+  const opts = (sel) => places.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  el.innerHTML = `
+    <div class="ihead"><div class="em" style="background:${hexA(m.color, .22)}">${esc(m.emoji)}</div>
+      <div class="t"><b>${esc(m.title)}</b><span>${esc(m.year)} · ${m.scenes.length} place${m.scenes.length === 1 ? '' : 's'}</span></div></div>
+    <div class="ibody">
+      <label>Title</label><input type="text" data-k="title" value="${esc(m.title)}">
+      <div class="row">
+        <div><label>Year</label><input type="text" data-k="year" value="${esc(m.year)}"></div>
+        <div><label>Emoji</label><input type="text" data-k="emoji" value="${esc(m.emoji)}"></div>
+        <div><label>Color</label><input type="color" data-k="color" value="${m.color}"></div>
+      </div>
+      <label>Genre</label><input type="text" data-k="genre" value="${esc(m.genre)}">
+      <label>Fun fact about this film</label><textarea data-k="fact">${esc(m.fact)}</textarea>
+      <label>Screen locations (in route order)</label>
+      <div class="scenes"></div>
+      <div class="btns">
+        <select class="addsel" style="flex:1"><option value="">+ Add a place…</option>${places.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}<option value="__new">＋ New place (pick on map)</option></select>
+      </div>
+      <div class="btns"><button class="sm up">↑ Move</button><button class="sm down">↓ Move</button><button class="sm x del">Delete film</button></div>
+    </div>`;
+  el.querySelector('.ihead').onclick = () => setView(openId === m.id ? { type: 'all', tab: 'movies' } : { type: 'movie', mid: m.id, from: null });
+  el.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => {
+    m[inp.dataset.k] = inp.value;
+    const h = el.querySelector('.ihead');
+    h.querySelector('.em').textContent = m.emoji; h.querySelector('.em').style.background = hexA(m.color, .22);
+    h.querySelector('b').textContent = m.title;
+    renderExplore(); updateDuration();
+  });
+  const sb = el.querySelector('.scenes');
+  m.scenes.forEach((s, si) => {
+    const se = document.createElement('div'); se.className = 'scene';
+    se.innerHTML = `<div class="row"><select class="ps">${opts(s.place)}</select></div>
+      <div class="row"><input type="text" class="note" placeholder="Scene note (optional), e.g. “Walter’s office”" value="${esc(s.note)}"></div>
+      ${s.method ? `<div class="hint">Source: ${s.method === 'p840' ? 'Wikidata narrative location (P840)' : 'link in the Wikipedia article'}</div>` : ''}
+      <div class="btns"><button class="sm su">↑</button><button class="sm sd">↓</button><button class="sm x sx">Remove</button></div>`;
+    se.querySelector('.ps').onchange = e => { s.place = e.target.value; renderExplore(); };
+    se.querySelector('.note').oninput = e => { s.note = e.target.value; renderExplore(); };
+    se.querySelector('.su').onclick = () => { if (si > 0) { [m.scenes[si - 1], m.scenes[si]] = [m.scenes[si], m.scenes[si - 1]]; renderPanel(); renderExplore(); } };
+    se.querySelector('.sd').onclick = () => { if (si < m.scenes.length - 1) { [m.scenes[si + 1], m.scenes[si]] = [m.scenes[si], m.scenes[si + 1]]; renderPanel(); renderExplore(); } };
+    se.querySelector('.sx').onclick = () => { m.scenes.splice(si, 1); renderPanel(); renderExplore(); };
+    sb.appendChild(se);
+  });
+  el.querySelector('.addsel').onchange = e => {
+    const v = e.target.value; if (!v) return;
+    if (v === '__new') {
+      const c = map.getCenter(), p = { id: uid('p'), name: 'New place', hood: '', lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), fact: '' };
+      places.push(p); m.scenes.push({ place: p.id, note: '' });
+      panelTab = 'places'; openId = p.id; view = { type: 'place', pid: p.id }; setPick(p.id); renderExplore();
+    } else { m.scenes.push({ place: v, note: '' }); renderPanel(); renderExplore(); }
+  };
+  el.querySelector('.up').onclick = () => { if (i > 0) { [movies[i - 1], movies[i]] = [movies[i], movies[i - 1]]; renderPanel(); } };
+  el.querySelector('.down').onclick = () => { if (i < movies.length - 1) { [movies[i + 1], movies[i]] = [movies[i], movies[i + 1]]; renderPanel(); } };
+  el.querySelector('.del').onclick = () => { movies.splice(i, 1); setView({ type: 'all', tab: 'movies' }); };
+  return el;
+}
+function setPick(pid) { pick = pid; $('picking-banner').style.display = pid ? 'block' : 'none'; renderPanel(); }
+$('tabPlaces').onclick = () => { panelTab = 'places'; renderPanel(); };
+$('panelSearch').oninput = () => renderPanel();
+$('tabMovies').onclick = () => { panelTab = 'movies'; renderPanel(); };
+$('btnAdd').onclick = () => {
+  const c = map.getCenter();
+  if (panelTab === 'places') {
+    const p = { id: uid('p'), name: 'New place', hood: '', lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), fact: '' };
+    places.push(p); setView({ type: 'place', pid: p.id }); setPick(p.id);
+  } else {
+    const m = { id: uid('m'), title: 'New Movie', year: '', genre: '', emoji: '🎬', color: PALETTE[movies.length % PALETTE.length], fact: '', scenes: [] };
+    movies.push(m); setView({ type: 'movie', mid: m.id, from: null });
+  }
+};
+function updateDuration() {
+  const read = parseFloat($('read').value) || 3.5, byM = $('tourBy').value === 'movies';
+  let t = 0.4 + 2.2 + 3.2 + 0.25 + 3.0 + 0.3, n;
+  if (byM) { const l = tourMovies(); n = l.length; l.forEach(m => { t += 1.7 + 0.5 + sceneLocs(m).length * 1.0 + read + 0.4; }); }
+  else { const l = tourPlaces(); n = l.length; l.forEach(p => { t += 1.5 + 0.5 + 0.45 + Math.min(7, moviesAt(p.id).length) * 0.38 + read + 0.4; }); }
+  t += 6;
+  const len = t < 120 ? `${Math.round(t)}s` : `${Math.round(t / 60)} min`;
+  $('dur').textContent = `Tour: ${n} ${byM ? 'films, ranked by box office' : 'places, ranked by number of films and visited in route order'} · about ${len}.`;
+}
+
+// ======================= EXPLORE (places → place → movie) =======================
+function setView(v) {
+  view = v;
+  if (v.type === 'place') { panelTab = 'places'; openId = v.pid; }
+  else if (v.type === 'movie') { panelTab = 'movies'; openId = v.mid; }
+  else { openId = null; if (v.tab) panelTab = v.tab; }
+  if (pick && !(v.type === 'place' && v.pid === pick)) pick = null, $('picking-banner').style.display = 'none';
+  renderPanel(); renderExplore();
+  requestAnimationFrame(() => { if (map && mode === 'edit') map.easeTo({ ...exploreCamera(), duration: 900 }); });
+}
+function crumbs(items) {          // items: [{label, v}] — ancestors only
+  if (items.length === 1) return `<a class="link" data-v="${esc(JSON.stringify(items[0].v))}">‹ ${esc(items[0].label)}</a>`;
+  return items.map(it => `<a class="link" data-v="${esc(JSON.stringify(it.v))}">${esc(it.label)}</a>`).join('<span class="sep">›</span>');
+}
+let listState = { q: '', sortP: 'films', sortM: 'year', boro: '' };
+const BOROS = ['Manhattan', 'Brooklyn', 'Queens', 'The Bronx', 'Staten Island'];
+function renderExList() {
+  const box = $('exList'); if (!box) return;
+  const v = view, q = listState.q.trim().toLowerCase(), b = listState.boro;
+  let html = '';
+  if (v.tab === 'movies') {
+    let list = movies.filter(m => sceneLocs(m).length && (!q || m.title.toLowerCase().includes(q)) && (!b || sceneLocs(m).some(l => l.hood.includes(b))));
+    const s = listState.sortM;
+    list = list.slice().sort(s === 'az' ? (x, y) => x.title.localeCompare(y.title) : s === 'box' ? (x, y) => (y.box || 0) - (x.box || 0) : s === 'places' ? (x, y) => sceneLocs(y).length - sceneLocs(x).length : (x, y) => y.year - x.year || x.title.localeCompare(y.title));
+    html = `<div class="ex-count">${list.length} of ${movies.length} films</div>` + list.map(m => { const n = sceneLocs(m).length;
+      return `<div class="ex-row" data-m="${m.id}"><div class="ex-em" style="background:${hexA(m.color, .16)}">${esc(m.emoji)}</div>
+        <div class="t"><b>${esc(m.title)}</b><span>${esc(m.year)} · ${n} place${n === 1 ? '' : 's'}${s === 'box' && m.box ? ' · ' + fmtMoney(m.box) : ''}</span></div><div class="chev">›</div></div>`; }).join('');
+  } else {
+    let list = places.filter(p => (moviesAt(p.id).length || !VIEW) && (!q || p.name.toLowerCase().includes(q)) && (!b || p.hood.includes(b)));
+    const s = listState.sortP;
+    list = list.slice().sort(s === 'az' ? (x, y) => x.name.localeCompare(y.name) : (x, y) => moviesAt(y.id).length - moviesAt(x.id).length || x.name.localeCompare(y.name));
+    html = `<div class="ex-count">${list.length} of ${places.length} places · tap one, or a pin on the map</div>` + list.map(p => {
+      const n = moviesAt(p.id).length, hood = p.level === 'neighborhood';
+      return `<div class="ex-row" data-p="${p.id}"><div class="ex-cnt ${hood ? 'hood' : ''}">${n}</div>
+        <div class="t"><b>${esc(p.name)}</b><span>${esc(p.hood)} · ${n} film${n === 1 ? '' : 's'}${hood ? ' <span class="chip hood">Neighborhood</span>' : ''}</span></div><div class="chev">›</div></div>`;
+    }).join('');
+  }
+  box.innerHTML = html;
+  bindExRows(box);
+}
+function bindExRows(root) {
+  root.querySelectorAll('[data-p]').forEach(r => { r.onclick = () => setView({ type: 'place', pid: r.dataset.p });
+    r.onmouseenter = () => hoverPid = r.dataset.p; r.onmouseleave = () => hoverPid = null; });
+  root.querySelectorAll('[data-m]').forEach(r => r.onclick = () => setView({ type: 'movie', mid: r.dataset.m, from: r.dataset.from || null }));
+}
+function renderExplore() {
+  IDX = null;
+  const ex = $('explore');
+  ex.style.display = (mode === 'edit') ? 'flex' : 'none';
+  if (mode !== 'edit') return;
+  let v = view;
+  if (v.type === 'place' && !placeById(v.pid)) v = view = { type: 'all', tab: 'places' };
+  if (v.type === 'movie' && !movieById(v.mid)) v = view = { type: 'all', tab: 'movies' };
+  const body = $('exBody'), cr = $('crumbs');
+  if (v.type === 'all') {
+    cr.innerHTML = `<a>${v.tab === 'movies' ? 'Films' : 'Places'}</a>`;
+    const tabs = `<div class="ex-tabs"><button data-tab="places" class="${v.tab !== 'movies' ? 'on' : ''}">Places</button><button data-tab="movies" class="${v.tab === 'movies' ? 'on' : ''}">Films</button></div>`;
+    const ctl = v.tab === 'movies'
+      ? `<div class="ex-ctrl"><input id="exQ" type="search" placeholder="Search films…" value="${esc(listState.q)}">
+          <select id="exSort"><option value="year">Newest</option><option value="az">A–Z</option><option value="box">Box office</option><option value="places">Most places</option></select>
+          <select id="exBoro"><option value="">All boroughs</option>${BOROS.map(x => `<option>${x}</option>`).join('')}</select></div>`
+      : `<div class="ex-ctrl"><input id="exQ" type="search" placeholder="Search places…" value="${esc(listState.q)}">
+          <select id="exSort"><option value="films">Most films</option><option value="az">A–Z</option></select>
+          <select id="exBoro"><option value="">All boroughs</option>${BOROS.map(x => `<option>${x}</option>`).join('')}</select></div>`;
+    body.innerHTML = tabs + ctl + '<div id="exList"></div>';
+    $('exSort').value = v.tab === 'movies' ? listState.sortM : listState.sortP; $('exBoro').value = listState.boro;
+    $('exQ').oninput = e => { listState.q = e.target.value; renderExList(); };
+    $('exSort').onchange = e => { listState[v.tab === 'movies' ? 'sortM' : 'sortP'] = e.target.value; renderExList(); };
+    $('exBoro').onchange = e => { listState.boro = e.target.value; renderExList(); };
+    renderExList();
+  } else if (v.type === 'place') {
+    const p = placeById(v.pid), ms = moviesAt(p.id);
+    cr.innerHTML = crumbs([{ label: 'Places', v: { type: 'all', tab: 'places' } }]);
+    const hood = p.level === 'neighborhood';
+    body.innerHTML = `<div class="ex-kicker">🎬 ${hood ? 'NEIGHBORHOOD' : 'SCREEN LOCATION'} · ${ms.length} FILM${ms.length === 1 ? '' : 'S'}</div>
+      <h3 class="ex-title">${esc(p.name)}</h3>
+      <div class="ex-meta">${esc(p.hood)} <a class="ex-dir" target="_blank" rel="noopener" href="${mapsLink(p)}">· Google Maps ↗</a>${(p.qids || []).map(q => ` <a class="ex-dir" target="_blank" rel="noopener" href="${qidLink(q)}">· Wikidata ↗</a>`).join('')}</div>
+      ${p.warn ? `<div class="ex-warn">⚠ ${esc(p.warn)}</div>` : ''}
+      ${p.fact ? `<div class="ex-fact"><b>💡 FUN FACT</b>${esc(p.fact)}</div>` : ''}
+      <div class="ex-sec">APPEARS IN</div>
+      ${ms.length ? ms.map(o => `<div class="ex-row" data-m="${o.m.id}" data-from="${p.id}"><div class="ex-em" style="background:${hexA(o.m.color, .16)}">${esc(o.m.emoji)}</div>
+        <div class="t"><b>${esc(o.m.title)}${o.m.year ? ` (${esc(o.m.year)})` : ''}</b><span>${esc(o.note || o.m.genre)} ${methodChip(o.method)}</span></div><div class="chev">›</div></div>`).join('')
+        : '<div class="ex-count">No films use this place yet.</div>'}`;
+  } else {
+    const m = movieById(v.mid), locs = sceneLocs(m), from = v.from && placeById(v.from);
+    cr.innerHTML = crumbs(from ? [{ label: 'Places', v: { type: 'all', tab: 'places' } }, { label: from.name, v: { type: 'place', pid: from.id } }] : [{ label: 'Films', v: { type: 'all', tab: 'movies' } }]);
+    body.innerHTML = `<div class="ex-kicker" style="color:${m.color}">${esc(m.emoji)} FILM</div>
+      <h3 class="ex-title">${esc(m.title)}</h3>
+      <div class="ex-meta">${esc(m.year)}${m.year && m.genre ? ' · ' : ''}${esc((m.genres && m.genres.length ? m.genres.slice(0, 4).map(g => g[0].toUpperCase() + g.slice(1)).join(' · ') : m.genre))}</div>
+      ${m.budget || m.box ? `<div class="ex-money">${[m.budget ? 'Budget ' + fmtMoney(m.budget) : '', m.box ? 'Box office ' + fmtMoney(m.box) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+      <div class="ex-meta" style="margin-top:-6px">${wikiLink(m) ? `<a class="ex-dir" target="_blank" rel="noopener" href="${wikiLink(m)}">Wikipedia ↗</a> ` : ''}${/^Q\d+$/.test(m.id) ? `<a class="ex-dir" target="_blank" rel="noopener" href="${qidLink(m.id)}">· Wikidata ↗</a>` : ''}</div>
+      ${m.fact ? `<div class="ex-fact" style="background:${hexA(m.color, .1)}"><b style="color:${m.color}">💡 FUN FACT</b>${esc(m.fact)}</div>` : ''}
+      <div class="ex-sec">SCREEN LOCATIONS</div>
+      ${locs.map((l, i) => {
+        const others = othersAt(m, l.pid, false);
+        return `<div class="ex-row" data-p="${l.pid}"><div class="ex-num" style="background:${m.color}">${i + 1}</div>
+          <div class="t"><b>${esc(l.name)}</b><span>${esc([l.hood, l.note].filter(Boolean).join(' · '))} ${methodChip(l.method)}${others.length ? `<br><span style="color:${others[0].color};font-weight:700">🔗 ${esc(alsoText(others))}</span>` : ''}</span></div><div class="chev">›</div></div>`;
+      }).join('')}`;
+  }
+  body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { listState.q = ''; setView({ type: 'all', tab: b.dataset.tab }); });
+  if (v.type !== 'all') bindExRows(body);
+  cr.querySelectorAll('[data-v]').forEach(a => a.onclick = () => setView(JSON.parse(a.dataset.v)));
+}
+function exploreRectPad() {      // camera padding (CSS px) that keeps pins clear of the explore panel
+  const p = Math.round(Math.min(cssW, cssH) * 0.08), pad = { top: p * 1.4, bottom: p, left: p, right: p };
+  const ex = $('explore'); if (ex.style.display === 'none') return pad;
+  const st = $('stage').getBoundingClientRect(), r = ex.getBoundingClientRect();
+  if ($('stage').classList.contains('portrait')) pad.bottom = Math.max(p, st.bottom - r.top + p);
+  else pad.left = Math.max(p, r.right - st.left + p);
+  return pad;
+}
+function exploreCamera() {
+  const pad = exploreRectPad();
+  if (view.type === 'place') { const p = placeById(view.pid); if (p) return camera(boundsOf([p], 0.0035), pad, 15.5); }
+  if (view.type === 'movie') { const m = movieById(view.mid); if (m) { pad.top *= 1.3; return camera(boundsOf(sceneLocs(m), 0.004), pad, 15); } }
+  return camera(boundsOf(places, 0.01), pad, 14);
+}
+$('btnExTour').onclick = () => begin(false);
+
+// ======================= MAP =======================
+function layoutStage() {
+  if (VIEW) {
+    const main = $('main'), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cssW = main.clientWidth; cssH = main.clientHeight;
+    outW = Math.round(cssW * dpr); outH = Math.round(cssH * dpr);
+  } else {
+    [outW, outH] = OUT[$('aspect').value];
+    const main = $('main');
+    const s = Math.min((main.clientWidth - 40) / outW, (main.clientHeight - 40) / outH);
+    cssW = Math.floor(outW * s); cssH = Math.floor(outH * s);
+  }
+  $('stage').style.width = cssW + 'px'; $('stage').style.height = cssH + 'px';
+  $('stage').classList.toggle('portrait', !landscape());
+  $('overlay').width = outW; $('overlay').height = outH;
+  if (map) { map.resize(); map.setPixelRatio(outW / cssW); }
+}
+function buildMap() {
+  layoutStage();
+  map = new maplibregl.Map({
+    container: 'map', style: $('style').value, bounds: NYS_BOUNDS,
+    pixelRatio: outW / cssW, preserveDrawingBuffer: true,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
+    attributionControl: { compact: true }, maxPitch: 70,
+  });
+  map.on('load', () => {
+    if (VIEW) { mode = 'cover'; map.jumpTo(camFor(NYS_BOUNDS)); return; }
+    renderExplore(); requestAnimationFrame(() => map.jumpTo(exploreCamera()));
+  });
+  map.on('click', e => {
+    if (pick && !VIEW) {
+      const p = placeById(pick);
+      if (p) { p.lng = +e.lngLat.lng.toFixed(5); p.lat = +e.lngLat.lat.toFixed(5); }
+      setPick(null); renderExplore(); return;
+    }
+    if (mode === 'edit') mapClick(e.point);
+  });
+  map.on('mousemove', e => {
+    if (mode !== 'edit') return;
+    const hit = hitTest(e.point);
+    map.getCanvas().style.cursor = hit ? 'pointer' : '';
+  });
+}
+function hitTest(pt) {
+  const k = K(), x = pt.x * k, y = pt.y * k, u = U();
+  for (const n of hitUnits) if (Math.hypot(n.x - x, (n.y - n.h / 2 + n.R) - y) < n.R + 6 * u || Math.hypot(n.ax - x, n.ay - y) < 14 * u) return n.pid;
+  let hit = null, bd = 8 * u;
+  places.forEach(p => { const s = screen(p), d = Math.hypot(s.x - x, s.y - y) - pinR(p, 11 * u); if (d < bd) { bd = d; hit = p.id; } });
+  return hit;
+}
+function mapClick(pt) { const pid = hitTest(pt); if (pid) setView({ type: 'place', pid }); }
+
+const K = () => outW / cssW;                       // output px per CSS px
+const U = () => VIEW ? K() * clamp(Math.min(cssW, cssH) / 720, 0.62, 1.15)   // website: scale to the screen
+                     : Math.min(outW, outH) / 1080;                         // video: scale to the output size
+const landscape = () => outW > outH * 1.1;
+function boundsOf(locs, minSpan) {
+  if (!locs.length) return [[-74.02, 40.70], [-73.93, 40.80]];
+  const lngs = locs.map(l => l.lng), lats = locs.map(l => l.lat);
+  const cx = (Math.min(...lngs) + Math.max(...lngs)) / 2, cy = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const hx = Math.max((Math.max(...lngs) - Math.min(...lngs)) / 2, minSpan), hy = Math.max((Math.max(...lats) - Math.min(...lats)) / 2, minSpan);
+  return [[cx - hx, cy - hy], [cx + hx, cy + hy]];
+}
+function camera(bounds, padding, maxZoom) {
+  const bearing = parseFloat($('bearing').value) || 0;
+  let cam = null;
+  try { cam = map.cameraForBounds(bounds, { padding, bearing }); } catch (e) {}
+  if (!cam) return { center: map.getCenter(), zoom: 13, bearing, pitch: 40 };
+  return { center: cam.center, zoom: Math.min(cam.zoom - 0.3, maxZoom), bearing, pitch: 40 };
+}
+function overviewCamera() {
+  const p = Math.round(Math.min(cssW, cssH) * 0.1);
+  return camera(boundsOf(places.filter(pl => moviesAt(pl.id).length), 0.01), { top: p * 1.2, bottom: p * 2.8, left: p, right: p }, 14);
+}
+function cardPad(L) {           // padding that keeps a canvas card clear of the pins
+  const k = K(), p = Math.round(Math.min(cssW, cssH) * 0.09);
+  const pad = { top: p * 1.8, bottom: p * 1.2, left: p, right: p };
+  if (landscape()) pad.left = (L.x + L.w) / k + p; else pad.bottom = (outH - L.y) / k + p;
+  return pad;
+}
+function movieCamera(m) { return camera(boundsOf(sceneLocs(m), 0.004), cardPad(cardLayout(m)), 15); }
+function placeCamera(p) { return camera(boundsOf([p], 0.003), cardPad(placeCardLayout(p)), 15.3); }
+function camFor(bounds) {
+  const cam = map.cameraForBounds(bounds, { padding: Math.round(Math.min(cssW, cssH) * 0.08) });
+  return { center: cam.center, zoom: cam.zoom, bearing: 0, pitch: 0 };
+}
+
+// ======================= DRAWING =======================
+const ov = $('overlay'), ctx = ov.getContext('2d');
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const easeOutBack = t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function wrap(text, maxW) {
+  const words = String(text || '').split(/\s+/).filter(Boolean), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line); return lines;
+}
+function screen(l) { const p = map.project([l.lng, l.lat]), k = K(); return { x: p.x * k, y: p.y * k }; }
+function cardBox(h, w) {        // where a card sits: left in landscape, bottom in portrait
+  if (landscape()) return { x: Math.round(outW * 0.035), y: Math.round((outH - h) / 2) };
+  return { x: Math.round((outW - w) / 2), y: Math.round(outH - h - outH * 0.035) };
+}
+const cardW = u => landscape() ? Math.round(Math.min(outW * 0.42, Math.max(outW * 0.31, 600 * u))) : Math.round(outW * 0.9);
+function slide(L, t, u) {
+  const e = easeOut(t);
+  return landscape() ? { x: L.x - (1 - e) * (L.w + L.x + 40 * u), y: L.y } : { x: L.x, y: L.y + (1 - e) * (L.h + 80 * u) };
+}
+
+// ---- place pins: sized by number of films; neighborhoods get a dashed ring ----
+function pinR(p, base) { const n = moviesAt(p.id).length; return base * (n > 1 ? Math.min(1 + Math.sqrt(n - 1) * 0.28, 2.4) : 1); }
+function drawPlacePin(p, R0, a, ring, at) {
+  const u = U(), s = at || screen(p), ms = moviesAt(p.id), n = ms.length, R = pinR(p, R0), hood = p.level === 'neighborhood';
+  const col = n === 1 ? ms[0].m.color : n > 1 ? '#c28a00' : '#8a9099';
+  ctx.save(); ctx.globalAlpha = a;
+  if (ring) {
+    const ph = (performance.now() % 1600) / 1600;
+    ctx.strokeStyle = `rgba(255,190,40,${0.85 * (1 - ph)})`; ctx.lineWidth = 3 * u;
+    ctx.beginPath(); ctx.arc(s.x, s.y, R + 5 * u + ph * 12 * u, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 6 * u; ctx.shadowOffsetY = 2 * u;
+  let inner;
+  if (hood) {
+    ctx.fillStyle = hexA(col, .22); ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, Math.PI * 2); ctx.fill(); ctx.shadowColor = 'transparent';
+    ctx.setLineDash([4 * u, 3 * u]); ctx.strokeStyle = col; ctx.lineWidth = 2.5 * u; ctx.stroke(); ctx.setLineDash([]);
+    inner = R * 0.7;
+  } else {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, Math.PI * 2); ctx.fill(); ctx.shadowColor = 'transparent';
+    inner = R - Math.max(2.5 * u, R * 0.15);
+  }
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x, s.y, inner, 0, Math.PI * 2); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (n > 1) { ctx.fillStyle = col; ctx.font = `800 ${Math.round(inner * (n > 9 ? 0.95 : 1.15))}px Inter, sans-serif`; ctx.fillText(String(n), s.x, s.y + inner * 0.06); }
+  else { ctx.fillStyle = '#000'; ctx.font = `${Math.round(inner * 1.2)}px ${EMOJI_FONT}`; ctx.fillText(n ? ms[0].m.emoji : '📍', s.x, s.y + inner * 0.08); }
+  ctx.restore();
+}
+function drawLabel(txt, x, y, a, gold) {
+  const u = U(); ctx.save(); ctx.globalAlpha = a; ctx.font = `700 ${16 * u}px Inter, sans-serif`;
+  const w = ctx.measureText(txt).width + 22 * u, h = 28 * u;
+  ctx.fillStyle = 'rgba(17,19,23,.9)'; rr(x - w / 2, y, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = gold ? '#ffd36a' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + h / 2 + 1 * u);
+  ctx.restore();
+}
+// all places (big pins on top); with labels, the most-filmed places get "Name · N" tags that avoid each other
+function drawAllPlaces(a, labels, list) {
+  const u = U(), R = 11 * u, pl = (list || places).slice().sort((x, y) => moviesAt(x.id).length - moviesAt(y.id).length);
+  pl.forEach(p => drawPlacePin(p, R, a, p.id === hoverPid));
+  if (!labels) { if (hoverPid) { const p = placeById(hoverPid); if (p) { const s = screen(p), n = moviesAt(p.id).length; drawLabel(`${p.name} · ${n} film${n === 1 ? '' : 's'}`, s.x, s.y + pinR(p, R) + 6 * u, a); } } return; }
+  const placed = [], h = 26 * u;
+  const discs = pl.map(p => { const s = screen(p), r = pinR(p, R); return { x0: s.x - r, x1: s.x + r, y0: s.y - r, y1: s.y + r }; });
+  const hits = r => placed.some(q => r.x0 < q.x1 + 4 * u && r.x1 > q.x0 - 4 * u && r.y0 < q.y1 + 3 * u && r.y1 > q.y0 - 3 * u)
+                 || discs.some(q => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0);
+  ctx.save(); ctx.globalAlpha = a; ctx.font = `700 ${15 * u}px Inter, sans-serif`;
+  pl.slice().reverse().slice(0, 8).filter(p => moviesAt(p.id).length > 1).forEach(p => {
+    const s = screen(p), txt = `${shortTitle(p.name)} · ${moviesAt(p.id).length}`;
+    const w = ctx.measureText(txt).width + 20 * u, hw = pinR(p, R), cands = [];
+    for (let ring = 0; ring < 4; ring++) {
+      const off = ring * (h + 6 * u), side = ring * 24 * u;
+      cands.push({ x0: s.x - w / 2, y0: s.y + hw + 6 * u + off });
+      cands.push({ x0: s.x - w / 2, y0: s.y - hw - 6 * u - h - off });
+      cands.push({ x0: s.x + hw + 10 * u + side, y0: s.y - h / 2 });
+      cands.push({ x0: s.x - hw - 10 * u - side - w, y0: s.y - h / 2 });
+      cands.push({ x0: s.x + hw + 10 * u + side, y0: s.y - h / 2 + (ring + 1) * (h + 6 * u) });
+      cands.push({ x0: s.x - hw - 10 * u - side - w, y0: s.y - h / 2 - (ring + 1) * (h + 6 * u) });
+    }
+    let r = null; for (const c of cands) { c.x1 = c.x0 + w; c.y1 = c.y0 + h; if (!hits(c)) { r = c; break; } }
+    if (!r) r = cands[0]; placed.push(r);
+    const lx = clamp(s.x, r.x0 + h / 2, r.x1 - h / 2), ly = clamp(s.y, r.y0, r.y1);
+    if (Math.hypot(lx - s.x, ly - s.y) > hw + 10 * u) {
+      ctx.strokeStyle = 'rgba(17,19,23,.65)'; ctx.lineWidth = 1.8 * u; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(s.x, s.y); ctx.stroke();
+      drawPlacePin(p, R, 1, false);
+    }
+    ctx.fillStyle = 'rgba(17,19,23,.88)'; rr(r.x0, r.y0, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = '#ffd36a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, (r.x0 + r.x1) / 2, r.y0 + h / 2 + 1 * u);
+  });
+  ctx.restore();
+}
+function drawDots(m, a) {            // visited movies: small colored dots
+  const u = U(); ctx.save(); ctx.globalAlpha = a;
+  sceneLocs(m).forEach(l => { const p = screen(l);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, 10 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(p.x, p.y, 7 * u, 0, Math.PI * 2); ctx.fill(); });
+  ctx.restore();
+}
+
+// ---- movie card (video) ----
+function cardLayout(m) {
+  const u = U(), w = cardW(u), pad = 30 * u, inner = w - pad * 2, em = 64 * u, L = { w, pad, em, rows: [] }, locs = sceneLocs(m);
+  ctx.font = `800 ${40 * u}px Fraunces, Georgia, serif`;
+  L.title = wrap(m.title, inner - em - 18 * u); L.titleLH = 44 * u;
+  let y = pad + 8 * u;
+  L.titleY = y; y += Math.max(em, L.title.length * L.titleLH + 30 * u) + 18 * u;
+  L.locsY = y; y += 26 * u;
+  ctx.font = `700 ${22 * u}px Inter, sans-serif`;
+  locs.forEach(l => { const lines = wrap(l.name, inner - 34 * u); L.rows.push({ y, lines }); y += lines.length * 27 * u + 24 * u + 8 * u; });
+  y += 8 * u;
+  ctx.font = `500 ${21 * u}px Inter, sans-serif`;
+  L.fact = wrap(m.fact, inner - 32 * u); L.factLH = 30 * u;
+  L.factY = y; L.factH = m.fact ? 44 * u + L.fact.length * L.factLH + 14 * u : 0;
+  y += L.factH + pad; L.h = Math.round(y);
+  Object.assign(L, cardBox(L.h, w));
+  return L;
+}
+function drawCard(m, t, reveal, alsoFn) {
+  if (t <= 0) return;
+  const u = U(), L = cardLayout(m), { x, y } = slide(L, t, u), inner = L.w - L.pad * 2, locs = sceneLocs(m);
+  ctx.save(); ctx.globalAlpha = clamp(t * 1.6);
+  ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 40 * u; ctx.shadowOffsetY = 12 * u;
+  ctx.fillStyle = '#fff'; rr(x, y, L.w, L.h, 26 * u); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.save(); rr(x, y, L.w, L.h, 26 * u); ctx.clip(); ctx.fillStyle = m.color; ctx.fillRect(x, y, L.w, 9 * u); ctx.restore();
+  const ex = x + L.pad, ey = y + L.titleY;
+  ctx.fillStyle = hexA(m.color, .16); ctx.beginPath(); ctx.arc(ex + L.em / 2, ey + L.em / 2, L.em / 2, 0, Math.PI * 2); ctx.fill();
+  ctx.font = `${36 * u}px ${EMOJI_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+  ctx.fillText(m.emoji, ex + L.em / 2, ey + L.em / 2 + 2 * u);
+  const tx = ex + L.em + 18 * u;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#15171c';
+  ctx.font = `800 ${40 * u}px Fraunces, Georgia, serif`;
+  L.title.forEach((ln, i) => ctx.fillText(ln, tx, ey + 34 * u + i * L.titleLH));
+  ctx.font = `600 ${20 * u}px Inter, sans-serif`; ctx.fillStyle = '#6a717d';
+  ctx.fillText([m.year, m.genre].filter(Boolean).join('  ·  '), tx, ey + 34 * u + (L.title.length - 1) * L.titleLH + 32 * u);
+  ctx.font = `800 ${14 * u}px Inter, sans-serif`; ctx.fillStyle = m.color;
+  ctx.fillText('SCREEN LOCATIONS'.split('').join(' '), x + L.pad, y + L.locsY);
+  locs.forEach((l, i) => {
+    const r = L.rows[i], a = reveal(i), ry = y + r.y + 6 * u;
+    ctx.globalAlpha = clamp(t * 1.6) * (0.25 + 0.75 * a);
+    ctx.fillStyle = a > 0 ? m.color : '#c9ccd2';
+    ctx.beginPath(); ctx.arc(x + L.pad + 10 * u, ry + 12 * u, 10 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `800 ${12 * u}px Inter, sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), x + L.pad + 10 * u, ry + 16.5 * u); ctx.textAlign = 'left';
+    ctx.fillStyle = '#15171c'; ctx.font = `700 ${22 * u}px Inter, sans-serif`;
+    r.lines.forEach((ln, j) => ctx.fillText(ln, x + L.pad + 34 * u, ry + 20 * u + j * 27 * u));
+    ctx.fillStyle = '#7a808b'; ctx.font = `500 ${18 * u}px Inter, sans-serif`;
+    const hy = ry + 20 * u + r.lines.length * 27 * u, hx = x + L.pad + 34 * u, sub = [l.hood, l.note].filter(Boolean).join(' · ');
+    const maxW = L.w - L.pad * 2 - 34 * u;
+    let subT = sub; while (ctx.measureText(subT).width > maxW * 0.62 && subT.length > 6) subT = subT.slice(0, -2).trimEnd() + '…';
+    if (subT !== sub) subT = subT.replace(/……$/, '…');
+    ctx.fillText(subT, hx, hy);
+    const others = alsoFn ? alsoFn(i) : [];
+    if (others.length) {
+      const subW = ctx.measureText(subT).width;
+      let txt = (subT ? '  ·  ' : '') + '🔗 ' + alsoText(others);
+      ctx.font = `700 ${18 * u}px Inter, sans-serif`;
+      const room = maxW - subW;
+      if (ctx.measureText(txt).width > room) { while (ctx.measureText(txt + '…').width > room && txt.length > 4) txt = txt.slice(0, -1); txt = txt.trimEnd() + '…'; }
+      ctx.fillStyle = others[0].color; ctx.fillText(txt, hx + subW, hy);
+    }
+  });
+  ctx.globalAlpha = clamp(t * 1.6);
+  if (m.fact) {
+    const fy = y + L.factY;
+    ctx.fillStyle = hexA(m.color, .1); rr(x + L.pad, fy, inner, L.factH, 16 * u); ctx.fill();
+    ctx.fillStyle = m.color; ctx.font = `800 ${14 * u}px Inter, sans-serif`;
+    ctx.fillText('💡 FUN FACT', x + L.pad + 16 * u, fy + 30 * u);
+    ctx.fillStyle = '#2b2f36'; ctx.font = `500 ${21 * u}px Inter, sans-serif`;
+    L.fact.forEach((ln, i) => ctx.fillText(ln, x + L.pad + 16 * u, fy + 62 * u + i * L.factLH));
+  }
+  ctx.restore();
+}
+
+// ---- place card (video) ----
+function placeCardLayout(p) {
+  const u = U(), w = cardW(u), pad = 30 * u, inner = w - pad * 2, L = { w, pad, rows: [] };
+  let y = pad + 8 * u + 14 * u; L.kickerY = y; y += 14 * u;
+  ctx.font = `800 ${40 * u}px Fraunces, Georgia, serif`; L.title = wrap(p.name, inner); L.titleLH = 44 * u;
+  L.titleY = y; y += L.title.length * L.titleLH + 4 * u;
+  L.metaY = y; y += 32 * u;
+  ctx.font = `500 ${21 * u}px Inter, sans-serif`; L.fact = p.fact ? wrap(p.fact, inner - 32 * u) : []; L.factLH = 30 * u;
+  L.factY = y; L.factH = p.fact ? 44 * u + L.fact.length * L.factLH + 14 * u : 0; y += L.factH + (p.fact ? 18 * u : 0);
+  L.secY = y + 14 * u; y += 26 * u;
+  const all = moviesAt(p.id), MAXR = 6, shown = all.length > MAXR + 1 ? all.slice(0, MAXR) : all;
+  shown.forEach(o => {
+    ctx.font = `500 ${18 * u}px Inter, sans-serif`;
+    const sub = wrap(o.note || o.m.genre || '', inner - 70 * u).slice(0, 1);
+    L.rows.push({ o, y, sub }); y += 30 * u + sub.length * 24 * u + 16 * u;
+  });
+  if (shown.length < all.length) { L.rows.push({ more: all.length - shown.length, y }); y += 40 * u; }
+  y += pad - 6 * u; L.h = Math.round(y);
+  Object.assign(L, cardBox(L.h, w));
+  return L;
+}
+function drawPlaceCard(p, t, rowReveal) {
+  if (t <= 0) return;
+  const u = U(), L = placeCardLayout(p), { x, y } = slide(L, t, u), inner = L.w - L.pad * 2, ms = moviesAt(p.id);
+  ctx.save(); ctx.globalAlpha = clamp(t * 1.6);
+  ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 40 * u; ctx.shadowOffsetY = 12 * u;
+  ctx.fillStyle = '#fff'; rr(x, y, L.w, L.h, 26 * u); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.save(); rr(x, y, L.w, L.h, 26 * u); ctx.clip();
+  (ms.length && ms.length <= 4 ? ms : [{ m: { color: '#c28a00' } }]).forEach((o, k, arr) => { ctx.fillStyle = o.m.color; ctx.fillRect(x + k * L.w / arr.length, y, L.w / arr.length + 1, 9 * u); });
+  ctx.restore();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#c28a00'; ctx.font = `800 ${14 * u}px Inter, sans-serif`;
+  ctx.fillText(`🎬 ${p.level === 'neighborhood' ? 'NEIGHBORHOOD' : 'SCREEN LOCATION'}  ·  ${ms.length} FILM${ms.length === 1 ? '' : 'S'}`, x + L.pad, y + L.kickerY);
+  ctx.fillStyle = '#15171c'; ctx.font = `800 ${40 * u}px Fraunces, Georgia, serif`;
+  L.title.forEach((ln, i) => ctx.fillText(ln, x + L.pad, y + L.titleY + 34 * u + i * L.titleLH));
+  ctx.fillStyle = '#6a717d'; ctx.font = `600 ${20 * u}px Inter, sans-serif`;
+  ctx.fillText(p.hood || '', x + L.pad, y + L.metaY + 24 * u);
+  if (p.fact) {
+    const fy = y + L.factY;
+    ctx.fillStyle = '#fbf6e8'; rr(x + L.pad, fy, inner, L.factH, 16 * u); ctx.fill();
+    ctx.fillStyle = '#c28a00'; ctx.font = `800 ${14 * u}px Inter, sans-serif`; ctx.fillText('💡 FUN FACT', x + L.pad + 16 * u, fy + 30 * u);
+    ctx.fillStyle = '#2b2f36'; ctx.font = `500 ${21 * u}px Inter, sans-serif`;
+    L.fact.forEach((ln, i) => ctx.fillText(ln, x + L.pad + 16 * u, fy + 62 * u + i * L.factLH));
+  }
+  ctx.fillStyle = '#8a9099'; ctx.font = `800 ${14 * u}px Inter, sans-serif`; ctx.fillText('APPEARS IN'.split('').join(' '), x + L.pad, y + L.secY);
+  L.rows.forEach((r, i) => {
+    const a = rowReveal(i); if (a <= 0) return;
+    if (r.more) {
+      ctx.globalAlpha = clamp(t * 1.6) * a; ctx.fillStyle = '#6a717d'; ctx.font = `700 ${20 * u}px Inter, sans-serif`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(`+ ${r.more} more film${r.more === 1 ? '' : 's'}`, x + L.pad + 4 * u, y + r.y + 30 * u);
+      return;
+    }
+    const m = r.o.m, ry = y + r.y + 14 * u + (1 - easeOut(a)) * 14 * u, cx = x + L.pad + 24 * u;
+    ctx.globalAlpha = clamp(t * 1.6) * a;
+    ctx.fillStyle = hexA(m.color, .16); ctx.beginPath(); ctx.arc(cx, ry + 14 * u, 24 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `${26 * u}px ${EMOJI_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText(m.emoji, cx, ry + 15 * u);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#15171c'; ctx.font = `700 ${22 * u}px Inter, sans-serif`;
+    let tt = `${m.title}${m.year ? ' (' + m.year + ')' : ''}`;
+    while (ctx.measureText(tt).width > inner - 70 * u && tt.length > 6) tt = tt.slice(0, -2).trimEnd() + '…';
+    ctx.fillText(tt.replace(/……$/, '…'), x + L.pad + 64 * u, ry + 12 * u);
+    ctx.fillStyle = '#7a808b'; ctx.font = `500 ${18 * u}px Inter, sans-serif`;
+    r.sub.forEach((ln, j) => ctx.fillText(ln, x + L.pad + 64 * u, ry + 38 * u + j * 24 * u));
+  });
+  ctx.restore();
+}
+
+// ---- movie pins (callouts with collision avoidance) ----
+function layoutUnits(units) {
+  const u = U();
+  units.forEach(n => { n.x = n.ax; n.y = n.ay - 18 * u - n.h / 2 - (n.lift || 0); });
+  for (let it = 0; it < 14; it++) for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+    const a = units[i], b = units[j];
+    const ox = (a.w + b.w) / 2 + 8 * u - Math.abs(a.x - b.x), oy = (a.h + b.h) / 2 + 6 * u - Math.abs(a.y - b.y);
+    if (ox > 0 && oy > 0) {
+      if (ox < oy * 1.4) { const s = (a.x < b.x || (a.x === b.x && i < j)) ? -1 : 1; a.x += s * ox / 2; b.x -= s * ox / 2; }
+      else { const s = a.y < b.y ? -1 : 1; a.y += s * oy / 2; b.y -= s * oy / 2; }
+    }
+  }
+}
+function pinUnits(m, dropT, showLabels, R, alsoFn) {
+  const u = U(), units = [];
+  sceneLocs(m).forEach((l, i) => {
+    const t = dropT(i); if (t <= 0) return;
+    const p = screen(l), lift = (1 - easeOutBack(clamp(t / 650))) * 150 * u;
+    let pw = 0, ph = 0, also = null, cw = 0, chh = 0;
+    if (showLabels) {
+      ctx.font = `700 ${19 * u}px Inter, sans-serif`; pw = ctx.measureText(l.name).width + 26 * u; ph = 34 * u;
+      const others = alsoFn ? alsoFn(i, l) : [];
+      if (others.length) { also = { text: alsoText(others), color: others[0].color }; ctx.font = `700 ${15 * u}px Inter, sans-serif`; cw = ctx.measureText(also.text).width + 22 * u; chh = 28 * u; }
+    }
+    units.push({ m, l, pid: l.pid, i, t, ax: p.x, ay: p.y, lift, R, pw, ph, also, cw, chh,
+      w: Math.max(2 * R, pw, cw), h: 2 * R + (ph ? ph - 2 * u : 0) + (chh ? chh + 4 * u : 0), label: showLabels });
+  });
+  return units;
+}
+function drawUnit(n) {
+  const u = U(), { m, R } = n;
+  const alpha = clamp(n.t / 200), lblA = n.label ? clamp((n.t - 350) / 350) : 0;
+  const top = n.y - n.h / 2, cy = top + R, bottom = n.y + n.h / 2;
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(n.ax, n.ay, 11 * u, 4 * u, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = m.color; ctx.lineWidth = 3 * u; ctx.beginPath();
+  ctx.moveTo(n.x, (lblA > 0 ? (n.also ? bottom : bottom - (n.chh ? n.chh + 4 * u : 0)) : cy + R) - 2 * u); ctx.lineTo(n.ax, n.ay); ctx.stroke();
+  ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(n.ax, n.ay, 5.5 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(n.ax, n.ay, 2.5 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 12 * u; ctx.shadowOffsetY = 4 * u;
+  ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(n.x, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(n.x, cy, R - 4 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.font = `${Math.round(R * 1.05)}px ${EMOJI_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+  ctx.fillText(m.emoji, n.x, cy + R * 0.06);
+  if (n.label) {
+    const tr = 11 * u, tx = n.x + R * 0.72, ty = cy - R * 0.72;
+    ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * u; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = `800 ${13 * u}px Inter, sans-serif`; ctx.fillText(String(n.i + 1), tx, ty + 1 * u);
+  }
+  if (lblA > 0) {
+    ctx.globalAlpha = alpha * lblA;
+    const py = cy + R - 4 * u;
+    ctx.fillStyle = 'rgba(17,19,23,.9)'; rr(n.x - n.pw / 2, py, n.pw, n.ph, n.ph / 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${19 * u}px Inter, sans-serif`; ctx.fillText(n.l.name, n.x, py + n.ph / 2 + 1 * u);
+    if (n.also) {
+      const ca = clamp((n.t - 750) / 350); ctx.globalAlpha = alpha * ca;
+      const cy2 = py + n.ph + 4 * u + (1 - ca) * 6 * u;
+      ctx.fillStyle = n.also.color; rr(n.x - n.cw / 2, cy2, n.cw, n.chh, n.chh / 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * u; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${15 * u}px Inter, sans-serif`; ctx.fillText(n.also.text, n.x, cy2 + n.chh / 2 + 1 * u);
+    }
+  }
+  ctx.restore();
+}
+function drawRoute(m, lineT) {
+  const u = U(), locs = sceneLocs(m); ctx.save();
+  ctx.strokeStyle = m.color; ctx.lineWidth = 4 * u; ctx.setLineDash([12 * u, 9 * u]); ctx.lineCap = 'round'; ctx.globalAlpha = .85;
+  for (let i = 1; i < locs.length; i++) {
+    const p = clamp(lineT(i)); if (p <= 0) continue;
+    const a = screen(locs[i - 1]), b = screen(locs[i]);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * easeOut(p), a.y + (b.y - a.y) * easeOut(p)); ctx.stroke();
+  }
+  ctx.restore();
+}
+// a place dropping in during the place tour: floating pin with stem + name label
+function drawPlaceDrop(p, t) {
+  if (t <= 0) return;
+  const u = U(), s = screen(p), R = pinR(p, 22 * u), lift = (1 - easeOutBack(clamp(t / 650))) * 150 * u, a = clamp(t / 200);
+  const cy = s.y - 26 * u - R - lift;
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(s.x, s.y, 12 * u, 4.5 * u, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#c28a00'; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(s.x, cy + R); ctx.lineTo(s.x, s.y); ctx.stroke();
+  ctx.fillStyle = '#c28a00'; ctx.beginPath(); ctx.arc(s.x, s.y, 5.5 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  drawPlacePin(p, 22 * u, a, t > 650, { x: s.x, y: cy });
+  const la = clamp((t - 350) / 350);
+  if (la > 0) drawLabel(p.name, s.x, s.y + 10 * u, a * la);
+}
+function drawCenteredText(main, sub, a, yFrac) {
+  if (a <= 0 || !main) return;
+  const u = U(); ctx.save(); ctx.globalAlpha = a;
+  const g = ctx.createLinearGradient(0, outH * (yFrac - 0.2), 0, outH * (yFrac + 0.2));
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(0,0,0,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, outH * (yFrac - 0.2), outW, outH * 0.4);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 20 * u;
+  let fs = Math.round(84 * u); ctx.font = `800 ${fs}px Fraunces, Georgia, serif`;
+  while (ctx.measureText(main).width > outW * 0.88 && fs > 20) { fs -= 2; ctx.font = `800 ${fs}px Fraunces, Georgia, serif`; }
+  const lift = (1 - a) * 20 * u;
+  ctx.fillText(main, outW / 2, outH * yFrac - (sub ? fs * 0.35 : 0) + lift);
+  if (sub) { ctx.font = `600 ${Math.round(28 * u)}px Inter, sans-serif`; ctx.globalAlpha = a * .9;
+    let s = sub; while (ctx.measureText(s).width > outW * 0.9 && s.length > 4) s = s.slice(0, -2);
+    ctx.fillText(s, outW / 2, outH * yFrac + fs * 0.6 + lift); }
+  ctx.restore();
+}
+
+// ======================= FRAME LOOP =======================
+function frame(now) {
+  IDX = null;
+  for (const key in fades) { const f = fades[key]; S[key] = f.from + (f.to - f.from) * clamp((now - f.start) / f.dur); }
+  ctx.clearRect(0, 0, outW, outH);
+  hitUnits = [];
+  if (map && map.isStyleLoaded() && mode !== 'cover') {
+    const u = U();
+    if (mode === 'edit') {
+      if (view.type === 'place' && placeById(view.pid)) {
+        const sel = placeById(view.pid);
+        places.forEach(p => { if (p !== sel) drawPlacePin(p, 10 * u, .45, false); });
+        drawPlacePin(sel, 22 * u, 1, true);
+        if (pick === sel.id) { const s = screen(sel); drawLabel('Click the map to move this place', s.x, s.y + 34 * u, 1, true); }
+      } else if (view.type === 'movie' && movieById(view.mid)) {
+        const m = movieById(view.mid), mine = new Set(m.scenes.map(s => s.place));
+        places.forEach(p => { if (!mine.has(p.id)) drawPlacePin(p, 9 * u, .4, false); });
+        drawRoute(m, () => 1);
+        const units = pinUnits(m, () => 1e6, true, 30 * u, (i, l) => othersAt(m, l.pid, false));
+        layoutUnits(units); units.forEach(drawUnit); hitUnits = units;
+      } else drawAllPlaces(1, false, VIEW ? places.filter(p => moviesAt(p.id).length) : places);
+    } else if ($('tourBy').value === 'movies') {
+      TOUR.movies.forEach(m => { if (m._past) drawDots(m, (1 - S.finale) * .9); });
+      if (S.finale > 0) drawAllPlaces(S.finale, true, places.filter(p => moviesAt(p.id).length));
+      const m = TOUR.movies[S.cur];
+      if (m) {
+        const out = m._cardOut ? clamp(1 - (now - m._cardOut) / 400) : 1;
+        ctx.save(); ctx.globalAlpha = out;
+        drawRoute(m, i => m._lines[i] != null ? (now - m._lines[i]) / 450 : 0);
+        const units = pinUnits(m, i => m._drops[i] != null ? now - m._drops[i] : 0, true, 30 * u, (i, l) => othersAt(m, l.pid, true));
+        layoutUnits(units); units.forEach(drawUnit);
+        ctx.restore();
+        const cin = m._cardIn ? clamp((now - m._cardIn) / 550) : 0;
+        drawCard(m, m._cardOut ? out : cin, i => m._drops[i] != null ? clamp((now - m._drops[i]) / 300) : 0, i => { const l = sceneLocs(m)[i]; return l ? othersAt(m, l.pid, true) : []; });
+      }
+    } else {
+      const tp = TOUR.places;
+      tp.forEach(p => { if (p._past) drawPlacePin(p, 12 * u, (1 - S.finale) * .9, false); });
+      if (S.finale > 0) drawAllPlaces(S.finale, true, tp);
+      const p = tp[S.cur];
+      if (p) {
+        const out = p._cardOut ? clamp(1 - (now - p._cardOut) / 400) : 1;
+        ctx.save(); ctx.globalAlpha = out; drawPlaceDrop(p, p._drop != null ? now - p._drop : 0); ctx.restore();
+        const cin = p._cardIn ? clamp((now - p._cardIn) / 550) : 0;
+        drawPlaceCard(p, p._cardOut ? out : cin, i => p._rows[i] != null ? clamp((now - p._rows[i]) / 350) : 0);
+      }
+    }
+    if (!VIEW) { ctx.save(); ctx.font = `500 ${Math.round(13 * u)}px Inter, sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      const at = '© OpenStreetMap contributors · OpenFreeMap / CARTO';
+      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(at, outW - 10 * u + 1, outH - 8 * u + 1);
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText(at, outW - 10 * u, outH - 8 * u); ctx.restore(); }
+  }
+  drawCenteredText($('title').value, $('subtitle').value, S.title, 0.5);
+  drawCenteredText($('ending').value, '', S.ending, landscape() ? 0.86 : 0.84);
+  if (recorder && recCtx) { recCtx.drawImage(map.getCanvas(), 0, 0, outW, outH); recCtx.drawImage(ov, 0, 0); }
+  requestAnimationFrame(frame);
+}
+function fade(key, to, dur) { fades[key] = { from: S[key], to, start: performance.now(), dur }; }
+
+// ======================= TOURS =======================
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const inOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+function move(fn, opts, id) {
+  return new Promise(res => { if (id !== runId) return res(); map.once('moveend', res); map[fn]({ ...opts, essential: true }); });
+}
+async function idle() { await sleep(120); return new Promise(r => map.loaded() && map.areTilesLoaded() ? r() : map.once('idle', r)); }
+
+async function play() {
+  const id = ++runId; mode = 'play'; renderExplore();
+  const byMovies = $('tourBy').value === 'movies';
+  TOUR = { places: tourPlaces(), movies: tourMovies() };
+  movies.forEach(m => { m._past = false; m._drops = []; m._lines = []; m._cardIn = null; m._cardOut = null; });
+  places.forEach(p => { p._past = false; p._drop = null; p._rows = []; p._cardIn = null; p._cardOut = null; });
+  Object.assign(S, { title: 0, ending: 0, finale: 0, cur: -1 }); fades = {};
+  map.stop(); map.jumpTo(camFor(NYS_BOUNDS));
+  setStatus('Loading map…'); await idle(); if (id !== runId) return;
+  try { await document.fonts.load('800 40px Fraunces'); await document.fonts.load('700 20px Inter'); await document.fonts.load('500 20px Inter'); } catch (e) {}
+  setStatus(recorder ? 'Recording' : (VIEW ? '' : 'Previewing'), !!recorder);
+  if (recorder && recorder.state === 'inactive') recorder.start();
+
+  await sleep(400); fade('title', 1, 700);
+  await sleep(2200); if (id !== runId) return;
+  fade('title', 0, 600);
+  await move('flyTo', { ...camFor(NYC_BOUNDS), duration: 3200, curve: 1.3 }, id); if (id !== runId) return;
+  await sleep(250);
+  await move('flyTo', { ...overviewCamera(), duration: 3000, curve: 1.2 }, id); if (id !== runId) return;
+  await sleep(300);
+  const read = (parseFloat($('read').value) || 3.5) * 1000;
+
+
+  if (byMovies) {
+    const tm = TOUR.movies;
+    for (let mi = 0; mi < tm.length; mi++) {
+      if (id !== runId) return;
+      const m = tm[mi], prev = tm[mi - 1], locs = sceneLocs(m);
+      if (prev) prev._cardOut = performance.now();
+      const cam = move('easeTo', { ...movieCamera(m), duration: 1700, easing: inOut }, id);
+      await sleep(400); if (prev) prev._past = true; S.cur = mi;
+      await cam; if (id !== runId) return;
+      m._cardIn = performance.now(); await sleep(500);
+      for (let i = 0; i < locs.length; i++) {
+        if (id !== runId) return;
+        if (i > 0) { m._lines[i] = performance.now(); await sleep(400); }
+        m._drops[i] = performance.now(); await sleep(600);
+      }
+      await sleep(read);
+    }
+    const last = tm[tm.length - 1];
+    if (last) { last._cardOut = performance.now(); await sleep(400); last._past = true; }
+  } else {
+    const tp = TOUR.places;
+    for (let pi = 0; pi < tp.length; pi++) {
+      if (id !== runId) return;
+      const p = tp[pi], prev = tp[pi - 1], n = placeCardLayout(p).rows.length;
+      if (prev) prev._cardOut = performance.now();
+      const cam = move('easeTo', { ...placeCamera(p), duration: 1500, easing: inOut }, id);
+      await sleep(400); if (prev) prev._past = true; S.cur = pi;
+      await cam; if (id !== runId) return;
+      p._drop = performance.now(); await sleep(450);
+      p._cardIn = performance.now(); await sleep(500);
+      for (let i = 0; i < n; i++) { if (id !== runId) return; p._rows[i] = performance.now(); await sleep(380); }
+      await sleep(read);
+    }
+    const last = tp[tp.length - 1];
+    if (last) { last._cardOut = performance.now(); await sleep(400); last._past = true; }
+  }
+  S.cur = -1;
+  const ovc = overviewCamera();
+  fade('finale', 1, 900);
+  await move('easeTo', { ...ovc, duration: 1800 }, id); if (id !== runId) return;
+  fade('ending', 1, 900);
+  map.easeTo({ bearing: ovc.bearing - 10, zoom: ovc.zoom - 0.25, duration: 4000, easing: t => t * (2 - t), essential: true });
+  await sleep(4200); if (id !== runId) return;
+  finish();
+}
+function finish() { if (recorder && recorder.state === 'recording') recorder.stop(); else endPlayback(); }
+function endPlayback() {
+  mode = 'edit'; Object.assign(S, { title: 0, ending: 0, finale: 0, cur: -1 }); fades = {};
+  setStatus(''); $('btnPlay').disabled = $('btnRec').disabled = false; $('btnStop').disabled = true;
+  $('blocker').style.display = 'none';
+  setView({ type: 'all', tab: 'places' });
+}
+
+// ======================= RECORDING =======================
+let recorder = null, recCtx = null, chunks = [];
+function pickMime() {
+  return ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+function startRecording() {
+  if (!window.MediaRecorder) { setStatus('Recording needs Chrome or Edge'); return false; }
+  const mime = pickMime(), c = document.createElement('canvas'); c.width = outW; c.height = outH; recCtx = c.getContext('2d');
+  recorder = new MediaRecorder(c.captureStream(60), { mimeType: mime || undefined, videoBitsPerSecond: 16_000_000 });
+  chunks = [];
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mime || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(chunks, { type }));
+    a.download = `nyc-movie-map-${$('tourBy').value}-${$('aspect').value.replace(':', 'x')}.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    recorder = null; recCtx = null; endPlayback();
+    setStatus(`Saved ${ext.toUpperCase()} to your Downloads`); setTimeout(() => setStatus(''), 4000);
+  };
+  return true;
+}
+function setStatus(msg, rec) { if (VIEW && msg && !/^Loading|^Map/.test(msg)) msg = ''; const s = $('status'); s.textContent = msg; s.style.display = msg ? 'block' : 'none'; s.className = rec ? 'rec' : ''; }
+
+// ======================= CONTROLS =======================
+function begin(record) {
+  if (!map || !map.isStyleLoaded()) { setStatus('Map still loading…'); setTimeout(() => setStatus(''), 1500); return; }
+  if (pick) setPick(null);
+  $('cover').style.display = 'none'; $('blocker').style.display = 'block';
+  if (record && !startRecording()) { $('blocker').style.display = 'none'; return; }
+  $('btnPlay').disabled = $('btnRec').disabled = true; $('btnStop').disabled = false;
+  play();
+}
+$('btnPlay').onclick = () => begin(false);
+$('btnRec').onclick = () => begin(true);
+$('btnStop').onclick = () => { runId++; map.stop(); finish(); };
+$('aspect').onchange = () => { layoutStage(); if (mode === 'edit') setTimeout(() => setView(view), 60); };
+$('style').onchange = () => map.setStyle($('style').value);
+$('bearing').onchange = () => { if (mode === 'edit') setView(view); };
+['read', 'tourBy', 'tourFilter'].forEach(k => $(k).oninput = $(k).onchange = updateDuration);
+window.addEventListener('resize', () => { layoutStage(); if (mode === 'edit') renderExplore(); });
+
+// ======================= SAVE / LOAD =======================
+const STORE_KEY = 'nyc-movie-map-v1', OLD_KEY = 'nyc-movie-map-none';   // separate from the Manhattan editor's saved list
+const SETTINGS = ['title', 'subtitle', 'ending', 'aspect', 'style', 'read', 'bearing', 'tourBy', 'tourFilter'];
+const PALETTE = ['#e0782f', '#d23b3b', '#2f9e5b', '#7b5cd6', '#d99a00', '#d9668f', '#3a86d6', '#1a9c9c', '#8c6239', '#c2410c'];
+
+function spotName(names) {      // common leading words ("Rockefeller Center Tree" + "Rockefeller Center Rink" → "Rockefeller Center")
+  const words = names.map(n => String(n).replace(/[“”"]/g, '').split(/\s+/));
+  const common = [];
+  for (let i = 0; i < words[0].length; i++) { const w = words[0][i]; if (words.every(ws => (ws[i] || '').toLowerCase() === w.toLowerCase())) common.push(w); else break; }
+  const c = common.join(' ').replace(/[·,\-–]+$/, '').trim();
+  return c.length > 3 ? c : names[0];
+}
+// find a place for a location: same name or within SHARE_M; otherwise create one
+function findOrAddPlace(loc, list, created) {
+  const nm = String(loc.name || '').trim().toLowerCase();
+  let p = list.find(q => (nm && q.name.toLowerCase() === nm) || distM(q, loc) < SHARE_M);
+  if (!p) {
+    p = { id: uid('p'), name: String(loc.name || 'Location'), hood: String(loc.hood || ''), lat: +loc.lat, lng: +loc.lng, fact: String(loc.place_fact || ''), _names: [loc.name] };
+    list.push(p); if (created) created.push(p);
+  } else {
+    if (!p.hood && loc.hood) p.hood = String(loc.hood);
+    if (!p.fact && loc.place_fact) p.fact = String(loc.place_fact);
+    if (p._names) p._names.push(loc.name);
+  }
+  return p;
+}
+function normalizeMovie(r, i, placeList) {
+  const m = {
+    id: r.id || uid('m'), title: String(r.title || 'Untitled'), year: r.year ?? '', genre: String(r.genre || ''),
+    emoji: r.emoji || '🎬', color: /^#[0-9a-f]{6}$/i.test(r.color || '') ? r.color : PALETTE[i % PALETTE.length],
+    fact: String(r.fact || r.funFact || r.fun_fact || ''), scenes: [],
+  };
+  ['genres', 'budget', 'box', 'wiki'].forEach(k => { if (r[k] != null) m[k] = r[k]; });
+  if (Array.isArray(r.scenes)) m.scenes = r.scenes.filter(s => s && s.place).map(s => ({ place: String(s.place), note: String(s.note || ''), method: String(s.method || '') }));
+  else {                          // older format: each movie carried its own locations → convert to shared places
+    (r.locs || r.locations || r.places || []).forEach(l => {
+      const c = (l.lat == null && (l.coords || l.coordinates)) ? parseCoords(l.coords || l.coordinates) : null;
+      const loc = { name: l.name, hood: l.hood || l.neighborhood || l.area || '', lat: c ? c[0] : +(l.lat ?? l.latitude), lng: c ? c[1] : +(l.lng ?? l.lon ?? l.longitude) };
+      if (!isFinite(loc.lat) || !isFinite(loc.lng)) return;
+      const p = findOrAddPlace(loc, placeList);
+      if (!m.scenes.some(s => s.place === p.id)) m.scenes.push({ place: p.id, note: '', _orig: String(l.name || '') });
+    });
+  }
+  return m;
+}
+function finishMigration(placeList, movieList) {   // name merged places sensibly; keep the old per-movie names as scene notes
+  placeList.forEach(p => { if (p._names && p._names.length > 1) p.name = spotName(p._names); delete p._names; });
+  movieList.forEach(m => m.scenes.forEach(s => { const p = placeList.find(q => q.id === s.place); if (s._orig && p && s._orig !== p.name && !s.note) s.note = s._orig; delete s._orig; }));
+}
+function snapshot() {
+  const settings = {}; SETTINGS.forEach(k => settings[k] = $(k).value);
+  const clean = o => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith('_')));
+  return { version: 2, settings, places: places.map(clean), movies: movies.map(m => ({ ...clean(m), scenes: m.scenes.map(s => ({ place: s.place, note: s.note, method: s.method || '' })) })) };
+}
+function applySnapshot(d) {
+  if (!d) return;
+  const list = Array.isArray(d) ? d : d.movies;
+  if (Array.isArray(list)) {
+    const pl = Array.isArray(d.places) ? d.places.map(p => ({ id: String(p.id || uid('p')), name: String(p.name || 'Place'), hood: String(p.hood || ''),
+      lat: +p.lat, lng: +p.lng, fact: String(p.fact || ''),
+      ...(p.level ? { level: String(p.level) } : {}), ...(Array.isArray(p.qids) ? { qids: p.qids.map(String) } : {}), ...(p.warn ? { warn: String(p.warn) } : {}) })).filter(p => isFinite(p.lat) && isFinite(p.lng)) : [];
+    const ml = list.map((r, i) => normalizeMovie(r, i, pl));
+    finishMigration(pl, ml);
+    const ids = new Set(pl.map(p => p.id)); ml.forEach(m => m.scenes = m.scenes.filter(s => ids.has(s.place)));
+    places = pl; movies = ml;
+  }
+  if (d.settings) SETTINGS.forEach(k => { if (d.settings[k] != null) $(k).value = d.settings[k]; });
+}
+let lastSaved = '';
+function autosave() {
+  const s = JSON.stringify(snapshot());
+  if (s !== lastSaved) { try { localStorage.setItem(STORE_KEY, s); lastSaved = s; } catch (e) {} }
+}
+const STARTER = JSON.stringify(snapshot());
+if (VIEW) {
+  applySnapshot(window.VIEW_DATA);
+  document.body.classList.add('view');
+  $('coverTitle').textContent = $('title').value; $('coverSub').textContent = $('subtitle').value;
+  $('cover').style.display = 'flex';
+  $('btnViewPlay').onclick = () => begin(false);
+  $('btnViewExplore').onclick = () => { $('cover').style.display = 'none'; mode = 'edit'; setView({ type: 'all', tab: 'places' }); };
+} else {
+  try {
+    const saved = localStorage.getItem(STORE_KEY) || localStorage.getItem(OLD_KEY);
+    if (saved) { applySnapshot(JSON.parse(saved)); lastSaved = localStorage.getItem(STORE_KEY) || ''; }
+  } catch (e) {}
+  try {   // places converted from the older version have no facts: borrow the starter fact for the same spot
+    const starter = JSON.parse(STARTER).places;
+    places.forEach(p => { if (!p.fact) { const sp = starter.find(q => distM(q, p) < SHARE_M); if (sp) p.fact = sp.fact; } });
+  } catch (e) {}
+  setInterval(autosave, 1500);
+  window.addEventListener('beforeunload', autosave);
+}
+
+$('btnShare').onclick = () => {
+  const data = JSON.stringify(snapshot()).replace(/</g, '\\u003c');
+  const title = ($('title').value || 'Manhattan Movie Map').replace(/[<&]/g, '');
+  const html = SOURCE
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+    .replace('<script>\nconst VIEW', () => `<script>window.VIEW_DATA = ${data};<\/script>\n<script>\nconst VIEW`);
+  download(new Blob([html], { type: 'text/html' }), 'index.html');
+};
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+$('btnExport').onclick = () => download(new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }), 'nyc-movie-map.json');
+$('btnImport').onclick = () => $('fileIn').click();
+$('fileIn').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  f.text().then(t => {
+    let msg;
+    try { applySnapshot(JSON.parse(t)); afterDataChange(); msg = 'Loaded'; }
+    catch (err) { const r = importCSV(t); msg = r ? r.text : 'That file isn’t a valid list'; }
+    setStatus(msg); setTimeout(() => setStatus(''), 3500);
+  });
+};
+
+// ---------- CSV ----------
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [',', ';', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const clean = rows.filter(r => r.some(v => v.trim()));
+  if (clean.length < 2) return [];
+  const head = clean[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  return clean.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
+}
+const pickCol = (r, names) => { for (const n of names) if (r[n] != null && r[n] !== '' && !/^https?:\/\//i.test(r[n])) return r[n]; return ''; };   // skips Wikidata ID links
+function importCSV(text) {
+  const rows = parseCSV(text);
+  if (!rows.length) return null;
+  let skipped = 0, addedM = 0, mergedM = 0, newScenes = 0; const createdP = [];
+  for (const r of rows) {
+    const title = pickCol(r, ['title', 'movie_title', 'filmlabel', 'film_label', 'movielabel', 'itemlabel', 'movie', 'film']);
+    const place = pickCol(r, ['location', 'placelabel', 'place_label', 'locationlabel', 'location_name', 'place', 'name']);
+    let lat = parseFloat(pickCol(r, ['lat', 'latitude'])), lng = parseFloat(pickCol(r, ['lng', 'lon', 'long', 'longitude']));
+    if (!(isFinite(lat) && isFinite(lng))) { const c = parseCoords(pickCol(r, ['coord', 'coords', 'coordinates', 'coordinate_location', 'point'])); if (c) [lat, lng] = c; }
+    if (!isFinite(lat) || !isFinite(lng)) { skipped++; continue; }
+    const p = findOrAddPlace({ name: place || 'Location', hood: pickCol(r, ['neighborhood', 'neighbourhood', 'hood', 'area', 'hoodlabel', 'hood_label', 'district']),
+      lat, lng, place_fact: pickCol(r, ['place_fact', 'location_fact', 'placefact']) }, places, createdP);
+    if (!title) continue;
+    let m = movies.find(x => x.title.toLowerCase() === title.toLowerCase());
+    if (!m) { m = normalizeMovie({ title }, movies.length, places); movies.push(m); m._new = true; addedM++; }
+    else if (!m._new && !m._touched) { m._touched = true; mergedM++; }
+    const y = String(pickCol(r, ['year', 'release_year', 'date', 'publication_date'])).match(/\d{4}/);
+    if (y && (!m.year || (m._new && +y[0] < +m.year))) m.year = +y[0];
+    const g = pickCol(r, ['genre', 'genres', 'genrelabel', 'genre_label']).split(/[|;\/]/).map(x => x.trim().replace(/ film$/i, '')).filter(Boolean);
+    if (g.length && m._new) { const set = new Set(String(m.genre).split(' · ').filter(Boolean)); g.forEach(x => set.add(x)); m.genre = [...set].slice(0, 2).join(' · '); }
+    const em = pickCol(r, ['emoji', 'icon']); if (em && (m._new || m.emoji === '🎬')) m.emoji = em;
+    const co = pickCol(r, ['color', 'colour']); if (/^#[0-9a-f]{6}$/i.test(co) && m._new) m.color = co;
+    const fa = pickCol(r, ['fact', 'fun_fact', 'funfact', 'movie_fact']); if (fa && !m.fact) m.fact = fa;
+    let note = pickCol(r, ['scene', 'note', 'scene_note']);
+    if (!note && place && place.toLowerCase() !== p.name.toLowerCase() && !createdP.includes(p)) note = place;
+    if (!m.scenes.some(s => s.place === p.id)) { m.scenes.push({ place: p.id, note }); newScenes++; }
+  }
+  places.forEach(p => { if (p._names && p._names.length > 1) p.name = spotName(p._names); delete p._names; });
+  movies.forEach(m => { delete m._new; delete m._touched; });
+  afterDataChange();
+  const parts = [`Added ${addedM} movie${addedM === 1 ? '' : 's'}`];
+  if (mergedM) parts.push(`updated ${mergedM}`);
+  parts.push(`${createdP.length} new place${createdP.length === 1 ? '' : 's'}`, `${newScenes} scene${newScenes === 1 ? '' : 's'}`);
+  if (skipped) parts.push(`skipped ${skipped} row${skipped === 1 ? '' : 's'} without coordinates`);
+  return { text: parts.join(', ') + '.' };
+}
+$('btnExportCSV').onclick = () => {
+  const cols = ['title', 'year', 'genre', 'emoji', 'color', 'fact', 'location', 'neighborhood', 'lat', 'lng', 'place_fact', 'scene', 'film_qid', 'place_qid', 'method'];
+  const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [cols.join(',')], used = new Set();
+  movies.forEach(m => m.scenes.forEach(s => { const p = placeById(s.place); if (!p) return; used.add(p.id);
+    lines.push([m.title, m.year, m.genre, m.emoji, m.color, m.fact, p.name, p.hood, p.lat, p.lng, p.fact, s.note, /^Q\d+$/.test(m.id) ? m.id : '', (p.qids || []).join('|'), s.method || ''].map(q).join(',')); }));
+  places.forEach(p => { if (!used.has(p.id)) lines.push(['', '', '', '', '', '', p.name, p.hood, p.lat, p.lng, p.fact, ''].map(q).join(',')); });
+  download(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'nyc-movie-map.csv');
+};
+$('btnReset').onclick = () => {
+  const b = $('btnReset');
+  if (b.dataset.armed) { applySnapshot(JSON.parse(STARTER)); afterDataChange(); delete b.dataset.armed; b.textContent = 'Reset to starter list'; }
+  else { b.dataset.armed = 1; b.textContent = 'Click again to confirm'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset to starter list'; }, 3000); }
+};
+$('btnBulk').onclick = () => {
+  const msg = $('bulkMsg'), raw = $('bulk').value.trim().replace(/^```\w*|```$/g, '').trim();
+  if (raw && !/^[\[{]/.test(raw)) {
+    const r = importCSV(raw);
+    msg.textContent = r ? r.text : 'Couldn’t read that. The first row should be column names (title, location, lat, lng…).';
+    if (r) $('bulk').value = '';
+    return;
+  }
+  try {
+    let d = JSON.parse(raw);
+    if (Array.isArray(d) || !d.places) {            // movies only (old or new style) → add them
+      const list = Array.isArray(d) ? d : (d.movies || [d]);
+      const before = places.length;
+      const add = list.map((r, i) => normalizeMovie(r, movies.length + i, places));
+      finishMigration(places, add);
+      movies.push(...add);
+      msg.textContent = `Added ${add.length} movie${add.length === 1 ? '' : 's'} and ${places.length - before} new place${places.length - before === 1 ? '' : 's'}.`;
+    } else { applySnapshot(d); msg.textContent = 'Replaced with the pasted data.'; }
+    $('bulk').value = ''; afterDataChange();
+  } catch (err) { msg.textContent = 'Couldn’t read that. Check that it is valid JSON.'; }
+};
+function afterDataChange() { layoutStage(); setView({ type: 'all', tab: panelTab }); autosave(); }
+
+renderPanel();
+buildMap();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
